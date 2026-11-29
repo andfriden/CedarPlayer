@@ -7,7 +7,7 @@ struct AvailableUpdate: Identifiable {
     var id: String { version }
 }
 
-/// Checks the public GitHub Releases feed once per day and at most once per launch.
+/// Checks the public GitHub Releases feed once per launch.
 @MainActor
 final class UpdateChecker: ObservableObject {
     static let shared = UpdateChecker()
@@ -40,10 +40,6 @@ final class UpdateChecker: ObservableObject {
         checkedThisLaunch = true
         let defaults = UserDefaults.standard
         guard defaults.object(forKey: "checkForUpdates") as? Bool ?? true else { return }
-        if let last = defaults.object(forKey: "lastUpdateCheck") as? Date,
-           Date().timeIntervalSince(last) < 24 * 3600 {
-            return
-        }
         await check()
     }
 
@@ -59,7 +55,6 @@ final class UpdateChecker: ObservableObject {
 
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200 else { return }
-        UserDefaults.standard.set(Date(), forKey: "lastUpdateCheck")
         guard let release = try? JSONDecoder().decode(Release.self, from: data),
               !release.draft, !release.prerelease,
               let url = URL(string: release.htmlURL) else { return }

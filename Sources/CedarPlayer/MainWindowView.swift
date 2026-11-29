@@ -62,7 +62,7 @@ struct MainWindowView: View {
             Alert(title: Text(L10n.format("Доступна версия %@", update.version)),
                   message: Text(L10n.string("Открыть страницу загрузки?")),
                   primaryButton: .default(Text(L10n.string("Открыть"))) {
-                      NSWorkspace.shared.open(update.url)
+                      openUpdate(update)
                   },
                   secondaryButton: .cancel(Text(L10n.string("Позже"))) {
                       UserDefaults.standard.set(update.version, forKey: "skippedUpdateVersion")
@@ -73,6 +73,21 @@ struct MainWindowView: View {
                 TagEditorSheet(track: track)
                     .environmentObject(library)
                     .environmentObject(player)
+            }
+        }
+    }
+
+    private func openUpdate(_ update: AvailableUpdate) {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open(update.url, configuration: configuration) { _, _ in
+            DispatchQueue.main.async {
+                guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: update.url),
+                      let bundleIdentifier = Bundle(url: appURL)?.bundleIdentifier,
+                      let browser = NSRunningApplication
+                        .runningApplications(withBundleIdentifier: bundleIdentifier).first
+                else { return }
+                browser.activate(options: [.activateIgnoringOtherApps])
             }
         }
     }
