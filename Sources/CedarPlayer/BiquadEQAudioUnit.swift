@@ -1,11 +1,29 @@
 import AVFoundation
 import Accelerate
 
+struct BiquadFilterSettings: Equatable {
+    var enabled = false
+    var frequency = 1000.0
+    var q = 0.5
+}
+
+struct BiquadDSPConfiguration: Equatable {
+    var lowPass = BiquadFilterSettings()
+    var highPass = BiquadFilterSettings()
+    var notch = BiquadFilterSettings(frequency: 1000, q: 0.5)
+    var trebleEnhance = false
+    var dynamicBass = false
+    var stereoWidth = 1.0
+    var stereoToMono = false
+}
+
 /// Built-in DSP equalizer: a peaking-biquad cascade per channel,
 /// processing through vDSP_biquadm inside an AUAudioUnit.
 final class BiquadEQAudioUnit: AUAudioUnit {
 
-    static let bandCount = 10
+    static let bandCount = 12
+    static let extraSectionCount = 5
+    static let sectionCount = bandCount + extraSectionCount
 
     static let componentDescription = AudioComponentDescription(
         componentType: kAudioUnitType_Effect,
@@ -25,9 +43,11 @@ final class BiquadEQAudioUnit: AUAudioUnit {
     private var sampleRate: Double = 44100
 
     private var gains = [Double](repeating: 0, count: BiquadEQAudioUnit.bandCount)
-    private var frequencies: [Double] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+    private var frequencies: [Double] = [60, 120, 300, 500, 1000, 2000, 5000, 8000, 10000, 12000, 14000, 16000]
+    private var quality: Double = 3
     private var preampLinear: Float = 1
     private var isEnabled = false
+    private var dsp = BiquadDSPConfiguration()
 
     private let coefficientQueue = DispatchQueue(label: "cedar.biquad.coeffs")
 
@@ -52,10 +72,20 @@ final class BiquadEQAudioUnit: AUAudioUnit {
 
     // MARK: Settings
 
-    func setBands(_ values: [Double], frequencies: [Double]) {
+    func setBands(_ values: [Double], frequencies: [Double], q: Double) {
         coefficientQueue.sync {
-            self.gains = values
-            self.frequencies = frequencies
+            self.gains = (0..<Self.bandCount).map { $0 < values.count ? values[$0] : 0 }
+            self.frequencies = (0..<Self.bandCount).map {
+                $0 < frequencies.count ? frequencies[$0] : 1000
+            }
+            self.quality = q
+        }
+        rebuildCoefficients()
+    }
+
+    func setDSP(_ configuration: BiquadDSPConfiguration) {
+        coefficientQueue.sync {
+            self.dsp = configuration
         }
         rebuildCoefficients()
     }
@@ -65,7 +95,9 @@ final class BiquadEQAudioUnit: AUAudioUnit {
     }
 
     func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled else { return }
         isEnabled = enabled
+        rebuildCoefficients()
     }
 
     // MARK: Resources
@@ -88,7 +120,7 @@ final class BiquadEQAudioUnit: AUAudioUnit {
         let coefficients = makeCoefficients(sampleRate: sampleRate, channels: setupChannels)
         var mutable = coefficients
         setup = mutable.withUnsafeMutableBufferPointer { buffer in
-            vDSP_biquadm_CreateSetup(buffer.baseAddress!, vDSP_Length(BiquadEQAudioUnit.bandCount),
+            vDSP_biquadm_CreateSetup(buffer.baseAddress!, vDSP_Length(BiquadEQAudioUnit.sectionCount),
                                      vDSP_Length(setupChannels))
         }
     }
@@ -100,31 +132,63 @@ final class BiquadEQAudioUnit: AUAudioUnit {
         mutable.withUnsafeMutableBufferPointer { buffer in
             vDSP_biquadm_SetCoefficientsDouble(setup, buffer.baseAddress!,
                                                0, 0,
-                                               vDSP_Length(BiquadEQAudioUnit.bandCount),
+                                               vDSP_Length(BiquadEQAudioUnit.sectionCount),
                                                vDSP_Length(setupChannels))
         }
     }
 
     /// Coefficients in order: section → channel → (b0, b1, b2, a1, a2), a0 = 1.
     private func makeCoefficients(sampleRate: Double, channels: Int) -> [Double] {
-        let count = BiquadEQAudioUnit.bandCount * channels * 5
+        let count = BiquadEQAudioUnit.sectionCount * channels * 5
         var result = [Double](repeating: 0, count: count)
         for section in 0..<BiquadEQAudioUnit.bandCount {
-            let gain = gains[section]
+            let gain = isEnabled ? gains[section] : 0
             let frequency = min(frequencies[section], sampleRate * 0.45)
-            let (b0, b1, b2, a1, a2) = Self.peakingCoefficients(
-                gainDB: gain, frequency: frequency, sampleRate: sampleRate, q: 1.0
+            let coefficients = Self.peakingCoefficients(
+                gainDB: gain, frequency: frequency, sampleRate: sampleRate, q: quality
             )
-            for channel in 0..<channels {
-                let base = (section * channels + channel) * 5
-                result[base] = b0
-                result[base + 1] = b1
-                result[base + 2] = b2
-                result[base + 3] = a1
-                result[base + 4] = a2
-            }
+            write(coefficients, section: section, channels: channels, into: &result)
         }
+
+        let baseSection = BiquadEQAudioUnit.bandCount
+        write(dsp.lowPass.enabled
+              ? Self.lowPassCoefficients(frequency: dsp.lowPass.frequency,
+                                         sampleRate: sampleRate, q: dsp.lowPass.q)
+              : Self.identity,
+              section: baseSection, channels: channels, into: &result)
+        write(dsp.highPass.enabled
+              ? Self.highPassCoefficients(frequency: dsp.highPass.frequency,
+                                          sampleRate: sampleRate, q: dsp.highPass.q)
+              : Self.identity,
+              section: baseSection + 1, channels: channels, into: &result)
+        write(dsp.notch.enabled
+              ? Self.notchCoefficients(frequency: dsp.notch.frequency,
+                                       sampleRate: sampleRate, q: dsp.notch.q)
+              : Self.identity,
+              section: baseSection + 2, channels: channels, into: &result)
+        write(dsp.dynamicBass
+              ? Self.peakingCoefficients(gainDB: 4, frequency: 140,
+                                         sampleRate: sampleRate, q: 0.7)
+              : Self.identity,
+              section: baseSection + 3, channels: channels, into: &result)
+        write(dsp.trebleEnhance
+              ? Self.peakingCoefficients(gainDB: 3, frequency: 8000,
+                                         sampleRate: sampleRate, q: 0.7)
+              : Self.identity,
+              section: baseSection + 4, channels: channels, into: &result)
         return result
+    }
+
+    private func write(_ coefficients: (Double, Double, Double, Double, Double),
+                       section: Int, channels: Int, into result: inout [Double]) {
+        for channel in 0..<channels {
+            let base = (section * channels + channel) * 5
+            result[base] = coefficients.0
+            result[base + 1] = coefficients.1
+            result[base + 2] = coefficients.2
+            result[base + 3] = coefficients.3
+            result[base + 4] = coefficients.4
+        }
     }
 
     private static func peakingCoefficients(gainDB: Double, frequency: Double,
@@ -145,6 +209,52 @@ final class BiquadEQAudioUnit: AUAudioUnit {
         return (b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
     }
 
+
+    private static let identity = (1.0, 0.0, 0.0, 0.0, 0.0)
+
+    private static func lowPassCoefficients(frequency: Double, sampleRate: Double, q: Double)
+        -> (Double, Double, Double, Double, Double) {
+        let f = min(max(frequency, 20), sampleRate * 0.45)
+        let q = max(q, 0.1)
+        let w0 = 2 * Double.pi * f / sampleRate
+        let alpha = sin(w0) / (2 * q)
+        let cosW0 = cos(w0)
+        let b0 = (1 - cosW0) / 2
+        let b1 = 1 - cosW0
+        let b2 = (1 - cosW0) / 2
+        let a0 = 1 + alpha
+        let a1 = -2 * cosW0
+        let a2 = 1 - alpha
+        return (b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+    }
+
+    private static func highPassCoefficients(frequency: Double, sampleRate: Double, q: Double)
+        -> (Double, Double, Double, Double, Double) {
+        let f = min(max(frequency, 20), sampleRate * 0.45)
+        let q = max(q, 0.1)
+        let w0 = 2 * Double.pi * f / sampleRate
+        let alpha = sin(w0) / (2 * q)
+        let cosW0 = cos(w0)
+        let b0 = (1 + cosW0) / 2
+        let b1 = -(1 + cosW0)
+        let b2 = (1 + cosW0) / 2
+        let a0 = 1 + alpha
+        let a1 = -2 * cosW0
+        let a2 = 1 - alpha
+        return (b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+    }
+
+    private static func notchCoefficients(frequency: Double, sampleRate: Double, q: Double)
+        -> (Double, Double, Double, Double, Double) {
+        let f = min(max(frequency, 20), sampleRate * 0.45)
+        let q = max(q, 0.1)
+        let w0 = 2 * Double.pi * f / sampleRate
+        let alpha = sin(w0) / (2 * q)
+        let cosW0 = cos(w0)
+        let a0 = 1 + alpha
+        return (1 / a0, -2 * cosW0 / a0, 1 / a0, -2 * cosW0 / a0, (1 - alpha) / a0)
+    }
+
     // MARK: Rendering
 
     override var internalRenderBlock: AUInternalRenderBlock {
@@ -156,7 +266,7 @@ final class BiquadEQAudioUnit: AUAudioUnit {
             let status = pullInputBlock(&flags, timestamp, frameCount, 0, outputData)
             if status != noErr { return status }
 
-            guard state.isEnabled, let setup = state.setup else { return noErr }
+            guard let setup = state.setup else { return noErr }
             let channelCount = Int(outputData.pointee.mNumberBuffers)
             guard channelCount > 0 else { return noErr }
 
@@ -180,10 +290,23 @@ final class BiquadEQAudioUnit: AUAudioUnit {
                 }
             }
 
-            if state.preampLinear != 1 {
+            if state.isEnabled, state.preampLinear != 1 {
                 var gain = state.preampLinear
                 for pointer in outputs {
                     vDSP_vsmul(pointer, 1, &gain, pointer, 1, vDSP_Length(frameCount))
+                }
+            }
+
+            let width = state.dsp.stereoToMono ? 0 : max(0, min(2, state.dsp.stereoWidth))
+            if channelCount >= 2, state.dsp.stereoToMono || abs(width - 1) > 0.001 {
+                let left = outputs[0]
+                let right = outputs[1]
+                let sideGain = Float(width)
+                for frame in 0..<Int(frameCount) {
+                    let mid = (left[frame] + right[frame]) * 0.5
+                    let side = (left[frame] - right[frame]) * 0.5 * sideGain
+                    left[frame] = mid + side
+                    right[frame] = mid - side
                 }
             }
             return noErr

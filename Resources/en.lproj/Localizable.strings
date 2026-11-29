@@ -110,6 +110,7 @@
 "Онлайн-радио" = "Online Radio";
 "Открыть плеер" = "Open Player";
 "Открыть эквалайзер" = "Open Equalizer";
+"Открыть эквалайзер и DSP" = "Open Equalizer & DSP";
 "Отмена" = "Cancel";
 "Отменить импорт" = "Cancel Import";
 "Отменить удаление" = "Undo Removal";
@@ -204,7 +205,8 @@
 "Читаю метаданные…" = "Reading metadata…";
 "Эквалайзер" = "Equalizer";
 "Эквалайзер включён" = "Equalizer On";
-"Эквалайзер построен на AVAudioUnitEQ (10 полос, ±12 дБ) и работает в реальном времени. Форматы с нативной поддержкой Core Audio: MP3, AAC/M4A, ALAC, WAV, AIFF, FLAC, CAF." = "The equalizer is built on AVAudioUnitEQ (10 bands, ±12 dB) and works in real time. Formats natively supported by Core Audio: MP3, AAC/M4A, ALAC, WAV, AIFF, FLAC, CAF.";
+"Эквалайзер и DSP" = "Equalizer & DSP";
+"Эквалайзер и DSP работают на собственном аудиомодуле в реальном времени: 12 полос, Q 0.5–7, тембр, стерео, фильтры и реверберация. Форматы с нативной поддержкой Core Audio: MP3, AAC/M4A, ALAC, WAV, AIFF, FLAC, CAF." = "The equalizer and DSP run on a custom real-time audio unit: 12 bands, Q 0.5–7, tone, stereo, filters and reverb. Formats natively supported by Core Audio: MP3, AAC/M4A, ALAC, WAV, AIFF, FLAC, CAF.";
 "Экспорт" = "Export";
 "Экспорт видимого списка в плейлист-файл" = "Export the visible list to a playlist file";
 "Этот формат не поддерживает запись тегов. Доступны FLAC и MP3 с ID3v2." = "This format does not support tag writing. FLAC and MP3 with ID3v2 are available.";

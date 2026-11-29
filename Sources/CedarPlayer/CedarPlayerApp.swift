@@ -376,7 +376,7 @@ struct CedarPlayerApp: App {
     private static let snapshotSizes: [(String, CGFloat, CGFloat)] = [
         ("player", Theme.Layout.width, Theme.Layout.playerHeight),
         ("playlist", Theme.Layout.width, Theme.Layout.playlistHeight),
-        ("equalizer", 760, 540),
+        ("equalizer", 760, 640),
         ("vu", 520, 300),
         ("mini", 320, 96),
         ("menubar", 300, 170)
@@ -981,7 +981,7 @@ struct CedarPlayerApp: App {
                     Text(L10n.string("Один трек")).tag(RepeatMode.one)
                 }
                 Divider()
-                Button(L10n.string("Эквалайзер")) { openWindow(id: "equalizer") }
+                Button(L10n.string("Эквалайзер и DSP")) { openWindow(id: "equalizer") }
                     .keyboardShortcut("e", modifiers: .command)
                 Button(L10n.string("Текст песни")) { openWindow(id: "lyrics") }
                     .keyboardShortcut("l", modifiers: .command)
@@ -1045,14 +1045,14 @@ struct CedarPlayerApp: App {
         .defaultSize(width: 430, height: 560)
         .keyboardShortcut("1", modifiers: [.command])
 
-        Window(L10n.string("Эквалайзер"), id: "equalizer") {
+        Window(L10n.string("Эквалайзер и DSP"), id: "equalizer") {
             EqualizerView()
                 .environmentObject(engine)
                 .environment(\.locale, interfaceLocale)
                 .id(interfaceIdentity)
                 .preferredColorScheme(colorScheme)
         }
-        .defaultSize(width: 760, height: 540)
+        .defaultSize(width: 760, height: 640)
         .windowResizability(.contentSize)
 
         Window(L10n.string("Текст песни"), id: "lyrics") {

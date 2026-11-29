@@ -121,8 +121,15 @@ final class PlayerEngine: ObservableObject {
     @Published var preamp: Double = 0 {
         didSet { applyEQState(); persistEQ() }
     }
-    @Published var bands: [Double] = Array(repeating: 0, count: 10) {
+    @Published var bands: [Double] = Array(repeating: 0, count: 12) {
         didSet { applyBands(); persistEQ() }
+    }
+    /// Width of every peaking band, common to the whole cascade.
+    @Published var eqQ: Double = 3.0 {
+        didSet { applyBands(); persistEQ() }
+    }
+    @Published var dsp = DSPState() {
+        didSet { applyDSP(); persistDSP() }
     }
     /// Smooth fade-out at the end and fade-in at the start of a track.
     @Published var transitionFadeSeconds: Double = 1.0 {
@@ -153,7 +160,7 @@ final class PlayerEngine: ObservableObject {
     @Published private(set) var peakL: Float = 0
     @Published private(set) var peakR: Float = 0
 
-    let frequencies: [Double] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+    let frequencies: [Double] = [60, 120, 300, 500, 1000, 2000, 5000, 8000, 10000, 12000, 14000, 16000]
 
     // MARK: Queue
 
@@ -174,6 +181,9 @@ final class PlayerEngine: ObservableObject {
     private var idleNode: AVAudioPlayerNode { activeNode === player ? fadePlayer : player }
     private var equalizer: AVAudioUnit!
     private var biquad: BiquadEQAudioUnit?
+    private let reverbNode = AVAudioUnitReverb()
+    private var appliedDSPConfiguration: BiquadDSPConfiguration?
+    private var appliedReverbPresetRaw: Int?
     private let replayGainNode: AVAudioUnitEQ = {
         // AVAudioUnitEQ with zero bands does not apply globalGain, so one disabled
         // band keeps the node active and amplifies the signal.
@@ -203,6 +213,7 @@ final class PlayerEngine: ObservableObject {
         crossfadeSeconds = UserDefaults.standard.object(forKey: "crossfadeSeconds") as? Double ?? 0
         transitionFadeSeconds = UserDefaults.standard.object(forKey: "transitionFadeSeconds") as? Double ?? 1.0
         loadEQSettings()
+        loadDSP()
         configureGraph()
         restoreOutputDevice()
         startTimer()
@@ -235,7 +246,7 @@ final class PlayerEngine: ObservableObject {
             biquad = unit
             usesDSPEqualizer = true
         } else {
-            let fallback = AVAudioUnitEQ(numberOfBands: 10)
+            let fallback = AVAudioUnitEQ(numberOfBands: 12)
             for (index, frequency) in frequencies.enumerated() {
                 let band = fallback.bands[index]
                 band.filterType = .parametric
@@ -253,16 +264,19 @@ final class PlayerEngine: ObservableObject {
         engine.attach(blendMixer)
         engine.attach(timePitch)
         engine.attach(equalizer)
+        engine.attach(reverbNode)
         engine.attach(replayGainNode)
         applyEQState()
         applyBands()
+        applyDSP()
 
         // Both players feed a shared mixer; one processing chain follows.
         engine.connect(player, to: blendMixer, format: nil)
         engine.connect(fadePlayer, to: blendMixer, format: nil)
         engine.connect(blendMixer, to: timePitch, format: nil)
         engine.connect(timePitch, to: equalizer, format: nil)
-        engine.connect(equalizer, to: replayGainNode, format: nil)
+        engine.connect(equalizer, to: reverbNode, format: nil)
+        engine.connect(reverbNode, to: replayGainNode, format: nil)
         engine.connect(replayGainNode, to: engine.mainMixerNode, format: nil)
         engine.mainMixerNode.outputVolume = Float(volume)
 
@@ -292,7 +306,10 @@ final class PlayerEngine: ObservableObject {
         if defaults.object(forKey: "eqPreamp") != nil {
             preamp = defaults.double(forKey: "eqPreamp")
         }
-        if let raw = defaults.array(forKey: "eqBands"), raw.count == 10 {
+        if defaults.object(forKey: "eqQ") != nil {
+            eqQ = min(max(defaults.double(forKey: "eqQ"), 0.5), 7)
+        }
+        if let raw = defaults.array(forKey: "eqBands") {
             let saved = raw.map { element -> Double in
                 if let value = element as? Double { return value }
                 if let value = element as? Int { return Double(value) }
@@ -300,7 +317,11 @@ final class PlayerEngine: ObservableObject {
                 if let value = element as? String, let parsed = Double(value) { return parsed }
                 return 0
             }
-            bands = saved
+            if saved.count == bands.count {
+                bands = saved
+            } else if saved.count == 10 {
+                bands = Self.migrateLegacyBands(saved)
+            }
         }
         isRestoringEQ = false
     }
@@ -310,7 +331,69 @@ final class PlayerEngine: ObservableObject {
         let defaults = UserDefaults.standard
         defaults.set(isEQEnabled, forKey: "eqEnabled")
         defaults.set(preamp, forKey: "eqPreamp")
+        defaults.set(eqQ, forKey: "eqQ")
         defaults.set(bands, forKey: "eqBands")
+    }
+
+    private var isRestoringDSP = false
+
+    private func loadDSP() {
+        guard let data = UserDefaults.standard.data(forKey: "dspState"),
+              let decoded = try? JSONDecoder().decode(DSPState.self, from: data) else { return }
+        isRestoringDSP = true
+        dsp = decoded.sanitized()
+        isRestoringDSP = false
+    }
+
+    private func persistDSP() {
+        guard !isRestoringDSP else { return }
+        guard let data = try? JSONEncoder().encode(dsp) else { return }
+        UserDefaults.standard.set(data, forKey: "dspState")
+    }
+
+    private func applyDSP() {
+        let state = dsp.bypass ? DSPState() : dsp
+        let configuration = BiquadDSPConfiguration(
+            lowPass: BiquadFilterSettings(enabled: state.lowPassEnabled,
+                                          frequency: state.lowPassFrequency,
+                                          q: state.lowPassQ),
+            highPass: BiquadFilterSettings(enabled: state.highPassEnabled,
+                                           frequency: state.highPassFrequency,
+                                           q: state.highPassQ),
+            notch: BiquadFilterSettings(enabled: state.notchEnabled,
+                                        frequency: state.notchFrequency,
+                                        q: state.notchQ),
+            trebleEnhance: state.trebleEnhance,
+            dynamicBass: state.dynamicBass,
+            stereoWidth: state.stereoEnhance ? state.stereoWidth : 1,
+            stereoToMono: state.stereoToMono
+        )
+
+        if let biquad, appliedDSPConfiguration != configuration {
+            biquad.setDSP(configuration)
+            appliedDSPConfiguration = configuration
+        }
+
+        guard !state.bypass, state.reverbEnabled else {
+            reverbNode.wetDryMix = 0
+            return
+        }
+        let preset = Self.reverbPreset(for: state.reverbRoom)
+        if appliedReverbPresetRaw != preset.rawValue {
+            reverbNode.loadFactoryPreset(preset)
+            appliedReverbPresetRaw = preset.rawValue
+        }
+        reverbNode.wetDryMix = Float(state.reverbWet * 100)
+    }
+
+    private static func reverbPreset(for room: Double) -> AVAudioUnitReverbPreset {
+        switch room {
+        case ..<0.2: return .smallRoom
+        case ..<0.4: return .mediumRoom
+        case ..<0.6: return .largeRoom
+        case ..<0.8: return .largeHall
+        default: return .cathedral
+        }
     }
 
     private func applyEQState() {
@@ -327,10 +410,11 @@ final class PlayerEngine: ObservableObject {
     private func applyBands() {
         guard let equalizer else { return }
         if let biquad {
-            biquad.setBands(bands, frequencies: frequencies)
+            biquad.setBands(bands, frequencies: frequencies, q: eqQ)
         } else if let legacy = equalizer as? AVAudioUnitEQ {
             for (index, gain) in bands.enumerated() where index < legacy.bands.count {
                 legacy.bands[index].gain = Float(gain)
+                legacy.bands[index].bandwidth = Float(1 / max(eqQ, 0.1))
             }
         }
     }
@@ -1073,15 +1157,20 @@ final class PlayerEngine: ObservableObject {
     }
 
     static let presets: [EQPreset] = [
-        .init(name: "Flat", gains: Array(repeating: 0, count: 10), preamp: 0),
-        .init(name: "Rock", gains: [5, 4, 2, -1, -2, -1, 2, 4, 5, 5], preamp: -3),
-        .init(name: "Pop", gains: [-1, 1, 3, 4, 3, 1, -1, -1, 1, 2], preamp: -2),
-        .init(name: "Jazz", gains: [3, 2, 1, 2, -1, -1, 0, 1, 2, 3], preamp: -2),
-        .init(name: "Classical", gains: [4, 3, 2, 1, 0, 0, 1, 2, 3, 4], preamp: -3),
-        .init(name: "Vocal", gains: [-3, -2, 0, 2, 4, 4, 3, 1, 0, -1], preamp: -2),
-        .init(name: "Bass Boost", gains: [8, 7, 5, 3, 1, 0, 0, 0, 0, 0], preamp: -5),
-        .init(name: "Treble", gains: [0, 0, 0, 0, 0, 1, 3, 5, 6, 7], preamp: -4),
-        .init(name: "Loudness", gains: [6, 4, 0, -2, -3, -1, 2, 4, 6, 7], preamp: -5)
+        .init(name: "Flat", gains: Array(repeating: 0, count: 12), preamp: 0),
+        .init(name: "Rock", gains: [5, 4, 3, 1, -1, -2, -1, 1, 3, 4, 5, 5], preamp: -3),
+        .init(name: "Pop", gains: [-1, 0, 2, 3, 3, 1, -1, -1, 1, 2, 2, 2], preamp: -2),
+        .init(name: "Jazz", gains: [3, 2, 2, 1, 0, -1, 0, 1, 2, 2, 2, 2], preamp: -2),
+        .init(name: "Classical", gains: [4, 3, 2, 1, 0, 0, 1, 2, 3, 3, 3, 3], preamp: -3),
+        .init(name: "Vocal", gains: [-3, -2, 0, 2, 4, 4, 3, 1, 0, 0, -1, -1], preamp: -2),
+        .init(name: "Bass Boost", gains: [8, 7, 6, 4, 2, 0, 0, 0, 0, 0, 0, 0], preamp: -5),
+        .init(name: "Treble", gains: [0, 0, 0, 0, 0, 0, 1, 3, 5, 6, 7, 7], preamp: -4),
+        .init(name: "Loudness", gains: [6, 5, 2, 0, -2, -2, 0, 2, 4, 5, 6, 6], preamp: -5),
+        .init(name: "Acoustic", gains: [3, 3, 2, 1, 0, 1, 1, 2, 2, 2, 2, 2], preamp: -2),
+        .init(name: "Dance", gains: [5, 4, 1, 0, -1, 1, 2, 3, 4, 4, 4, 4], preamp: -4),
+        .init(name: "Hip-Hop", gains: [6, 5, 3, 1, 0, -1, 1, 2, 2, 3, 3, 3], preamp: -4),
+        .init(name: "Piano", gains: [2, 2, 1, 0, -1, -1, 0, 1, 2, 3, 3, 3], preamp: -2),
+        .init(name: "Lounge", gains: [2, 1, 0, -1, -2, -1, 0, 1, 2, 2, 2, 2], preamp: -2)
     ]
 
     func apply(preset: EQPreset) {
@@ -1092,6 +1181,24 @@ final class PlayerEngine: ObservableObject {
 
     func resetEQ() {
         preamp = 0
-        bands = Array(repeating: 0, count: 10)
+        eqQ = 3
+        bands = Array(repeating: 0, count: 12)
+    }
+
+    private static func migrateLegacyBands(_ old: [Double]) -> [Double] {
+        let legacy = [32.0, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+        let current = [60.0, 120, 300, 500, 1000, 2000, 5000, 8000, 10000, 12000, 14000, 16000]
+        var sums = [Double](repeating: 0, count: current.count)
+        var counts = [Int](repeating: 0, count: current.count)
+        for (index, value) in old.enumerated() where index < legacy.count {
+            guard let target = current.enumerated().min(by: {
+                abs($0.element - legacy[index]) < abs($1.element - legacy[index])
+            })?.offset else { continue }
+            sums[target] += value
+            counts[target] += 1
+        }
+        return zip(sums, counts).map { pair in
+            pair.1 > 0 ? pair.0 / Double(pair.1) : 0
+        }
     }
 }

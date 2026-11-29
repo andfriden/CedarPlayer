@@ -1,7 +1,20 @@
 import SwiftUI
 
-/// Equalizer window: large band labels, a contrasting dB grid,
-/// a separate preamp, presets and persisted settings.
+private enum ProcessingTab: String, CaseIterable, Identifiable {
+    case equalizer
+    case dsp
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .equalizer: return "Эквалайзер"
+        case .dsp: return "DSP"
+        }
+    }
+}
+
+/// Unified audio processing window: graphic equalizer and DSP rack.
 struct EqualizerView: View {
     @EnvironmentObject private var engine: PlayerEngine
     @Environment(\.dismiss) private var dismiss
@@ -9,6 +22,7 @@ struct EqualizerView: View {
     @State private var customPresets: [CustomPreset] = []
     @State private var isNamingPreset = false
     @State private var newPresetName = ""
+    @State private var tab: ProcessingTab = .equalizer
 
     struct CustomPreset: Codable, Identifiable, Hashable {
         var id: UUID = UUID()
@@ -19,23 +33,38 @@ struct EqualizerView: View {
 
     private static let storageKey = "eqCustomPresets"
     private let windowWidth: CGFloat = 760
-    private let windowHeight: CGFloat = 540
-    private let faderHeight: CGFloat = 318
+    private let windowHeight: CGFloat = 640
+    private let faderHeight: CGFloat = 360
     private let faderColumn: CGFloat = 46
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider().overlay(Theme.separator)
-            bandsArea
-                .padding(.horizontal, Theme.Space.xl)
-                .padding(.vertical, Theme.Space.l)
+            Group {
+                switch tab {
+                case .equalizer:
+                    bandsArea
+                        .padding(.horizontal, Theme.Space.xl)
+                        .padding(.vertical, Theme.Space.l)
+                case .dsp:
+                    ScrollView {
+                        DSPControls()
+                            .padding(Theme.Space.xl)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             Divider().overlay(Theme.separator)
             footer
         }
         .frame(width: windowWidth, height: windowHeight)
         .background(Theme.background)
-        .onAppear(perform: loadCustomPresets)
+        .tint(Theme.accent)
+        .onAppear {
+            loadCustomPresets()
+            tab = .equalizer
+        }
         .alert("Название пресета", isPresented: $isNamingPreset) {
             TextField("Например, «Наушники»", text: $newPresetName)
             Button("Сохранить") { saveCustomPreset() }
@@ -48,55 +77,98 @@ struct EqualizerView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+        HStack(alignment: .center, spacing: Theme.Space.m) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Графический эквалайзер")
+                Text("Эквалайзер и DSP")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("10 полос · 32 Гц – 16 кГц · ±30 дБ")
+                Text(tab == .equalizer
+                     ? "12 полос · 60 Гц – 16 кГц · Q 0.5–7"
+                     : "Тембр, стерео, фильтры и реверберация")
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.secondaryText)
             }
-            Spacer()
-            if !engine.isEQEnabled {
-                Text("Выключен")
-                    .font(Theme.Fonts.caption)
-                    .foregroundStyle(Theme.secondaryText)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Theme.subtle, in: Capsule())
+            Spacer(minLength: Theme.Space.m)
+
+            Picker("", selection: $tab) {
+                ForEach(ProcessingTab.allCases) { tab in
+                    Text(tab.title).tag(tab)
+                }
             }
-            Toggle("Эквалайзер", isOn: $engine.isEQEnabled)
-                .toggleStyle(.switch)
-                .font(Theme.Fonts.artist)
-                .foregroundStyle(Theme.secondaryText)
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 188)
+            .accessibilityLabel("Раздел обработки звука")
+
+            if tab == .equalizer {
+                if !engine.isEQEnabled {
+                    Text("Выключен")
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.secondaryText)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Theme.subtle, in: Capsule())
+                }
+                Toggle("Эквалайзер", isOn: $engine.isEQEnabled)
+                    .toggleStyle(.switch)
+                    .font(Theme.Fonts.artist)
+                    .foregroundStyle(Theme.secondaryText)
+            } else {
+                Toggle("Bypass", isOn: dspBypass)
+                    .toggleStyle(.switch)
+                    .font(Theme.Fonts.artist)
+                    .foregroundStyle(Theme.secondaryText)
+            }
         }
         .padding(.horizontal, Theme.Space.xl)
         .padding(.vertical, Theme.Space.m)
     }
 
+    private var dspBypass: Binding<Bool> {
+        Binding(get: { engine.dsp.bypass },
+                set: { engine.dsp.bypass = $0 })
+    }
+
     // MARK: Bands
 
     private var bandsArea: some View {
-        HStack(alignment: .top, spacing: Theme.Space.l) {
-            scaleColumn
+        VStack(spacing: Theme.Space.s) {
+            qFactorRow
+            HStack(alignment: .top, spacing: Theme.Space.l) {
+                scaleColumn
 
-            ZStack(alignment: .topLeading) {
-                gridLines
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(Array(engine.frequencies.enumerated()), id: \.offset) { index, frequency in
-                        bandColumn(index: index, frequency: frequency)
+                ZStack(alignment: .topLeading) {
+                    gridLines
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(Array(engine.frequencies.enumerated()), id: \.offset) { index, frequency in
+                            bandColumn(index: index, frequency: frequency)
+                        }
                     }
                 }
+                .frame(height: faderHeight + 52)
+
+                Divider().overlay(Theme.separator).frame(height: faderHeight + 40)
+
+                preampColumn
             }
-            .frame(height: faderHeight + 52)
-
-            Divider().overlay(Theme.separator).frame(height: faderHeight + 40)
-
-            preampColumn
         }
         .disabled(!engine.isEQEnabled)
         .opacity(engine.isEQEnabled ? 1 : 0.55)
+    }
+
+    private var qFactorRow: some View {
+        HStack(spacing: Theme.Space.s) {
+            Text("Q Factor")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.secondaryText)
+            Slider(value: $engine.eqQ, in: 0.5...7, step: 0.05)
+                .frame(maxWidth: 320)
+            Text(String(format: "%.2f", engine.eqQ))
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Theme.text)
+                .frame(width: 44, alignment: .trailing)
+            Spacer()
+        }
     }
 
     private var scaleColumn: some View {
@@ -139,6 +211,7 @@ struct EqualizerView: View {
 
     private func bandColumn(index: Int, frequency: Double) -> some View {
         let gain = engine.bands.indices.contains(index) ? engine.bands[index] : 0
+        let range = gainRange(for: frequency)
         return VStack(spacing: Theme.Space.s) {
             Text(String(format: "%+.1f", gain))
                 .font(.system(size: 12, design: .monospaced))
@@ -148,7 +221,7 @@ struct EqualizerView: View {
             VerticalFader(value: Binding(
                 get: { engine.bands.indices.contains(index) ? engine.bands[index] : 0 },
                 set: { if engine.bands.indices.contains(index) { engine.bands[index] = $0 } }
-            ), range: -30...30)
+            ), range: range)
             .frame(width: 22, height: faderHeight)
 
             Text(frequencyLabel(frequency))
@@ -180,6 +253,14 @@ struct EqualizerView: View {
         .frame(width: 64)
     }
 
+    private func gainRange(for frequency: Double) -> ClosedRange<Double> {
+        switch frequency {
+        case 10_000, 14_000: return -20...20
+        case 12_000: return -10...10
+        default: return -30...30
+        }
+    }
+
     private func yOffset(for value: Double) -> CGFloat {
         let ratio = (30 - value) / 60
         return faderHeight * CGFloat(ratio) - 8
@@ -189,6 +270,30 @@ struct EqualizerView: View {
 
     private var footer: some View {
         HStack(spacing: Theme.Space.m) {
+            footerActions
+
+            Spacer()
+
+            if let rate = engine.currentTrack?.sampleRate, rate > 0 {
+                Text(L10n.format("%@ кГц", rate.truncatingRemainder(dividingBy: 1000) == 0
+                          ? String(format: "%.0f", rate / 1000)
+                          : String(format: "%.1f", rate / 1000)))
+                    .font(Theme.Fonts.captionMono)
+                    .foregroundStyle(Theme.secondaryText)
+            }
+
+            Button("Закрыть") { dismiss() }
+                .buttonStyle(EQActionButtonStyle())
+                .keyboardShortcut(.escape, modifiers: [])
+        }
+        .font(Theme.Fonts.artist)
+        .padding(.horizontal, Theme.Space.xl)
+        .padding(.vertical, Theme.Space.m)
+    }
+
+    @ViewBuilder
+    private var footerActions: some View {
+        if tab == .equalizer {
             Menu {
                 ForEach(PlayerEngine.presets) { preset in
                     Button(preset.name) { engine.apply(preset: preset) }
@@ -230,24 +335,14 @@ struct EqualizerView: View {
 
             Button("Сбросить") { engine.resetEQ() }
                 .buttonStyle(EQActionButtonStyle())
-
-            Spacer()
-
-            if let rate = engine.currentTrack?.sampleRate, rate > 0 {
-                Text(L10n.format("%@ кГц", rate.truncatingRemainder(dividingBy: 1000) == 0
-                          ? String(format: "%.0f", rate / 1000)
-                          : String(format: "%.1f", rate / 1000)))
-                    .font(Theme.Fonts.captionMono)
-                    .foregroundStyle(Theme.secondaryText)
-            }
-
-            Button("Закрыть") { dismiss() }
+        } else {
+            Button("Сбросить DSP") { engine.dsp = DSPState() }
                 .buttonStyle(EQActionButtonStyle())
-                .keyboardShortcut(.escape, modifiers: [])
+
+            Text(engine.usesDSPEqualizer ? "Встроенный DSP" : "Базовый DSP")
+                .font(Theme.Fonts.captionMono)
+                .foregroundStyle(Theme.secondaryText)
         }
-        .font(Theme.Fonts.artist)
-        .padding(.horizontal, Theme.Space.xl)
-        .padding(.vertical, Theme.Space.m)
     }
 
     private func frequencyLabel(_ value: Double) -> String {

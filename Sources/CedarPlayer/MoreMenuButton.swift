@@ -57,7 +57,7 @@ struct MoreMenuButton: View {
         menu.addItem(item(L10n.string("Эквалайзер включён"), checked: engine.isEQEnabled) {
             engine.isEQEnabled.toggle()
         })
-        menu.addItem(item(L10n.string("Открыть эквалайзер")) { openWindow(id: "equalizer") })
+        menu.addItem(item(L10n.string("Открыть эквалайзер и DSP")) { openWindow(id: "equalizer") })
         menu.addItem(item(L10n.string("Текст песни")) { openWindow(id: "lyrics") })
         menu.addItem(item(L10n.string("Окно обложки")) { openWindow(id: "albumart") })
         menu.addItem(item(L10n.string("Библиотека")) { openWindow(id: "library") })

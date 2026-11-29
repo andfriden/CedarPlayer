@@ -102,6 +102,17 @@ final class PlayerMenuStateTests: XCTestCase {
 }
 
 @MainActor
+final class EqualizerConfigurationTests: XCTestCase {
+    func testGraphicEqualizerHasTwelveBandsAndPresets() {
+        let engine = PlayerEngine()
+        XCTAssertEqual(engine.frequencies, [60, 120, 300, 500, 1000, 2000, 5000, 8000, 10000, 12000, 14000, 16000])
+        XCTAssertEqual(engine.bands.count, 12)
+        XCTAssertTrue((0.5...7).contains(engine.eqQ))
+        XCTAssertTrue(PlayerEngine.presets.allSatisfy { $0.gains.count == 12 })
+    }
+}
+
+@MainActor
 final class UISnapshotTests: XCTestCase {
     private var directory: URL!
 
@@ -169,7 +180,7 @@ final class UISnapshotTests: XCTestCase {
         let engine = PlayerEngine()
         engine.apply(preset: PlayerEngine.presets[1])
         let eq = EqualizerView().environmentObject(engine)
-        _ = try image(eq, width: 760, height: 540, name: "equalizer")
+        _ = try image(eq, width: 760, height: 640, name: "equalizer")
     }
 
     func testMenuBarPlayerSnapshot() throws {

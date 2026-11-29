@@ -81,8 +81,10 @@
   библиотеки» обновляет пометки после подключения диска.
 
 **Эквалайзер и индикаторы**
+- Окно эквалайзера и DSP с вкладками: 12 полос 60 Гц – 16 кГц, Q 0.5–7,
+  предусилитель ±15 дБ, тембр, стерео, фильтры и реверберация.
 - Свой DSP: каскад peaking-biquad на канал через `vDSP_biquadm` в `AUAudioUnit`,
-  без ресемплинга; 10 полос 32 Гц – 16 кГц, ±30 дБ, предусилитель ±15 дБ.
+  без ресемплинга.
 - Пресеты, сохранение настроек между запусками.
 - Визуализатор 4 стилей: сегменты, полосы, LED-точки, FFT-спектр (1024 точки,
   48 полос) с пиками и градиентом; клик по визуализатору меняет стиль.
@@ -143,7 +145,7 @@
 Рядом с DMG лежит `.sha256`; проверка:
 
 ```bash
-shasum -a 256 -c CedarPlayer-1.3.0.dmg.sha256
+shasum -a 256 -c CedarPlayer-1.4.0.dmg.sha256
 ```
 
 В релизе также остаётся zip-архив для тех, кому удобнее распаковать вручную.
@@ -175,10 +177,10 @@ iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns
 ## Релиз
 
 ```bash
-Scripts/package-release.sh 1.3.0   # сборка, dist/CedarPlayer-1.3.0.dmg/.zip и .sha256
+Scripts/package-release.sh 1.4.0   # сборка, dist/CedarPlayer-1.4.0.dmg/.zip и .sha256
 ```
 
-Тег `v*` (например, `v1.3.0`) запускает `.github/workflows/release.yml`: сборка, упаковка и
+Тег `v*` (например, `v1.4.0`) запускает `.github/workflows/release.yml`: сборка, упаковка и
 публикация GitHub Release. Если в секретах репозитория заданы
 `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`,
 `CEDAR_SIGN_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID` и `APPLE_APP_PASSWORD`,

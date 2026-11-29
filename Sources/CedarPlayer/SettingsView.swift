@@ -206,7 +206,7 @@ struct SettingsView: View {
             }
 
             Section("О звуке") {
-                Text("Эквалайзер построен на AVAudioUnitEQ (10 полос, ±12 дБ) и работает в реальном времени. Форматы с нативной поддержкой Core Audio: MP3, AAC/M4A, ALAC, WAV, AIFF, FLAC, CAF.")
+                Text("Эквалайзер и DSP работают на собственном аудиомодуле в реальном времени: 12 полос, Q 0.5–7, тембр, стерео, фильтры и реверберация. Форматы с нативной поддержкой Core Audio: MP3, AAC/M4A, ALAC, WAV, AIFF, FLAC, CAF.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
