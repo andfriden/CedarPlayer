@@ -121,6 +121,15 @@ final class PlayerEngine: ObservableObject {
     @Published var playbackRate: Double = 1.0 {
         didSet { timePitch.rate = Float(playbackRate) }
     }
+    @Published private(set) var pitchCents: Double = 0
+
+    func setPitchCents(_ value: Double) {
+        let clamped = value.isFinite ? min(max(value, -2400), 2400) : 0
+        guard clamped != pitchCents else { return }
+        pitchCents = clamped
+        timePitch.pitch = Float(clamped)
+        UserDefaults.standard.set(clamped, forKey: "pitchCents")
+    }
     @Published var isEQEnabled = false {
         didSet { applyEQState(); persistEQ() }
     }
@@ -329,6 +338,11 @@ final class PlayerEngine: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: "replayGainSettings"),
            let settings = try? JSONDecoder().decode(ReplayGainPlaybackSettings.self, from: data) {
             replayGainSettings = settings.sanitized()
+        }
+        if let savedPitch = UserDefaults.standard.object(forKey: "pitchCents") as? Double {
+            let clamped = savedPitch.isFinite ? min(max(savedPitch, -2400), 2400) : 0
+            pitchCents = clamped
+            timePitch.pitch = Float(clamped)
         }
         crossfadeSeconds = UserDefaults.standard.object(forKey: "crossfadeSeconds") as? Double ?? 0
         transitionFadeSeconds = UserDefaults.standard.object(forKey: "transitionFadeSeconds") as? Double ?? 1.0

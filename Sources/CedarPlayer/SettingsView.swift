@@ -103,6 +103,17 @@ struct SettingsView: View {
                     Text("4 с").tag(4.0)
                     Text("6 с").tag(6.0)
                 }
+                HStack {
+                    Text("Тон")
+                    Slider(value: Binding(
+                        get: { engine.pitchCents / 100 },
+                        set: { engine.setPitchCents($0 * 100) }
+                    ), in: -24...24, step: 1)
+                    Text(String(format: "%+.0f пт", engine.pitchCents / 100))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 52, alignment: .trailing)
+                }
                 Toggle("Выравнивать громкость (ReplayGain)", isOn: $engine.isReplayGainEnabled)
                 Picker("Режим ReplayGain", selection: $engine.replayGainMode) {
                     ForEach(ReplayGainMode.allCases) { mode in

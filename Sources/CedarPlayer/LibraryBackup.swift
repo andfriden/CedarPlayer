@@ -20,7 +20,7 @@ extension Library {
         "appearanceMode", "accentChoice", "appLanguage", "showFormatColumn",
         "resumeLastTrack", "checkForUpdates", "autoCoverSearch", "keepMiniOnTop",
         "meterStyle", "crossfadeSeconds", "transitionFadeSeconds",
-        "replayGainEnabled", "replayGainMode", "replayGainSettings",
+        "replayGainEnabled", "replayGainMode", "replayGainSettings", "pitchCents",
         "outputDeviceUID", "sortKey", "playlistSortAscending"
     ]
 

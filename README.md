@@ -22,7 +22,8 @@ resources are not used.
 - DSF (DSD64–256) through DoP and a separate bit-perfect CoreAudio output:
   hog mode, integer format, no volume, EQ or crossfade. Requires a DAC that
   supports the DoP carrier rate; stereo DSF only. Uncompressed DFF is supported; DST compression is not.
-- Speed 0.5×–2×, shuffle, repeat (off / list / one track), mute.
+- Speed 0.5×–2× with independent pitch shift ±2400 cents, shuffle,
+  repeat (off / list / one track), mute.
 - Restores the last track and position on launch.
 - Smooth transitions: fade-out at the end and fade-in at the start of a track (0 / 0.5 / 1 / 2 s).
 - Gapless: with crossfade off, automatic transitions do not fade the end or the
@@ -430,7 +431,8 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
 - DSF (DSD64–256) через DoP и отдельный bit-perfect вывод CoreAudio: hog mode,
   integer format, без громкости, EQ и кроссфейда. Нужен DAC с поддержкой
   нужной частоты DoP; поддерживается стерео DSF. DFF без DST поддерживается; DST-сжатие пока нет.
-- Скорость 0.5×–2×, перемешивание, повтор (выкл. / список / один трек), mute.
+- Скорость 0.5×–2× с независимым сдвигом тона ±2400 центов, перемешивание,
+  повтор (выкл. / список / один трек), mute.
 - Запоминание последнего трека и позиции при запуске.
 - Плавные переходы: затухание в конце и нарастание в начале трека (0 / 0.5 / 1 / 2 с).
 - Gapless: при выключенном кроссфейде автоматический переход не гасит конец и не

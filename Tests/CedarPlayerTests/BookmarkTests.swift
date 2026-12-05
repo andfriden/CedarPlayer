@@ -58,6 +58,33 @@ final class BookmarkLibraryTests: XCTestCase {
 }
 
 @MainActor
+final class PitchShiftTests: XCTestCase {
+    func testPitchIsClampedAndPersisted() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: "pitchCents")
+        defaults.removeObject(forKey: "pitchCents")
+        defer {
+            if let previous {
+                defaults.set(previous, forKey: "pitchCents")
+            } else {
+                defaults.removeObject(forKey: "pitchCents")
+            }
+        }
+
+        let engine = PlayerEngine()
+        engine.setPitchCents(3000)
+        XCTAssertEqual(engine.pitchCents, 2400, accuracy: 0.001)
+
+        engine.setPitchCents(-3000)
+        XCTAssertEqual(engine.pitchCents, -2400, accuracy: 0.001)
+        XCTAssertEqual(defaults.double(forKey: "pitchCents"), -2400, accuracy: 0.001)
+
+        engine.setPitchCents(.nan)
+        XCTAssertEqual(engine.pitchCents, 0, accuracy: 0.001)
+    }
+}
+
+@MainActor
 final class PlaybackLoopTests: XCTestCase {
     private var directory: URL!
 
