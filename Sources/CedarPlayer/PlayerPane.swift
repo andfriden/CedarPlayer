@@ -255,9 +255,14 @@ struct PlayerPane: View {
                 guard engine.duration > 0 else { return }
                 engine.seek(to: fraction * engine.duration)
             }
-            HStack {
+            .overlay(alignment: .leading) {
+                loopMarkers
+            }
+            HStack(spacing: 6) {
                 Text(timeText(engine.position))
                 Spacer(minLength: 0)
+                loopButton
+                bookmarkMenu
                 Text("-" + timeText(max(0, engine.duration - engine.position)))
             }
             .font(.system(size: 11, weight: .regular, design: .monospaced))
@@ -265,6 +270,103 @@ struct PlayerPane: View {
             .frame(height: 14)
         }
         .frame(height: 22)
+    }
+
+    @ViewBuilder
+    private var loopMarkers: some View {
+        GeometryReader { geometry in
+            if engine.duration > 0 {
+                if let start = engine.loopStart {
+                    marker(at: start / engine.duration, width: geometry.size.width)
+                }
+                if let end = engine.loopEnd {
+                    marker(at: end / engine.duration, width: geometry.size.width)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func marker(at fraction: Double, width: CGFloat) -> some View {
+        Rectangle()
+            .fill(Theme.Cyber.accentBright)
+            .frame(width: 1.5, height: 8)
+            .offset(x: min(max(0, width * fraction), max(0, width - 1.5)), y: -2)
+    }
+
+    private var loopButton: some View {
+        Button { engine.cyclePlaybackLoop() } label: {
+            Text("A–B")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(engine.loopStart != nil
+                                 ? Theme.Cyber.accentBright : Theme.Cyber.tertiaryText)
+                .frame(width: 28, height: 14)
+                .background(Theme.Cyber.inset.opacity(0.8),
+                            in: RoundedRectangle(cornerRadius: 3))
+        }
+        .buttonStyle(.plain)
+        .disabled(engine.currentTrack == nil || engine.duration <= 0)
+        .help(engine.loopHelp)
+        .accessibilityLabel(engine.loopHelp)
+    }
+
+    private var bookmarks: [TrackBookmark] {
+        engine.currentTrack?.bookmarks ?? []
+    }
+
+    private var bookmarkMenu: some View {
+        Menu {
+            Button(L10n.string("Добавить закладку")) { addBookmark() }
+                .disabled(engine.currentTrack == nil)
+            if !bookmarks.isEmpty {
+                Divider()
+                ForEach(bookmarks) { bookmark in
+                    Menu(bookmark.name) {
+                        Button(L10n.string("Перейти")) {
+                            engine.seek(to: bookmark.position)
+                        }
+                        if let end = bookmark.endPosition {
+                            Button(L10n.string("Повторить фрагмент")) {
+                                engine.setPlaybackLoop(start: bookmark.position, end: end)
+                            }
+                        }
+                        Button(L10n.string("Удалить"), role: .destructive) {
+                            deleteBookmark(bookmark)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: bookmarks.isEmpty ? "bookmark" : "bookmark.fill")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(bookmarks.isEmpty
+                                 ? Theme.Cyber.tertiaryText : Theme.Cyber.accent)
+                .frame(width: 22, height: 14)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .disabled(engine.currentTrack == nil)
+        .help(L10n.string("Закладки"))
+        .accessibilityLabel(L10n.string("Закладки"))
+    }
+
+    private func addBookmark() {
+        guard let track = engine.currentTrack else { return }
+        let position = engine.loopStart ?? engine.position
+        let end = engine.loopEnd
+        let name = L10n.format("Закладка %@", timeText(position))
+        if let updated = library.addBookmark(to: track.id,
+                                             name: name,
+                                             position: position,
+                                             endPosition: end) {
+            engine.syncCurrentTrack(with: updated)
+        }
+    }
+
+    private func deleteBookmark(_ bookmark: TrackBookmark) {
+        guard let track = engine.currentTrack,
+              let updated = library.removeBookmark(bookmark.id, from: track.id) else { return }
+        engine.syncCurrentTrack(with: updated)
     }
 
     private var progressFraction: Double {

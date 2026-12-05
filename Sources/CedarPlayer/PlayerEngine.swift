@@ -97,7 +97,8 @@ final class PlayerEngine: ObservableObject {
                                    trackPeak: track.replayGainPeak,
                                    albumGainDB: track.replayGainAlbumDB,
                                    albumPeak: track.replayGainAlbumPeak,
-                                   mode: replayGainMode)
+                                   mode: replayGainMode,
+                                   settings: replayGainSettings)
         )
     }
 
@@ -156,6 +157,106 @@ final class PlayerEngine: ObservableObject {
             applyReplayGain()
         }
     }
+    @Published private(set) var replayGainSettings = ReplayGainPlaybackSettings() {
+        didSet {
+            persistReplayGainSettings()
+            applyReplayGain()
+        }
+    }
+
+    func setReplayGainPreamp(_ value: Double) {
+        updateReplayGainSettings { $0.preampDB = value }
+    }
+
+    func setReplayGainClippingProtection(_ enabled: Bool) {
+        updateReplayGainSettings { $0.preventClipping = enabled }
+    }
+
+    func setReplayGainMaxPeak(_ value: Double) {
+        updateReplayGainSettings { $0.maxPeakDBFS = value }
+    }
+
+    private func updateReplayGainSettings(_ mutate: (inout ReplayGainPlaybackSettings) -> Void) {
+        var settings = replayGainSettings
+        mutate(&settings)
+        settings = settings.sanitized()
+        guard settings != replayGainSettings else { return }
+        replayGainSettings = settings
+    }
+
+    private func persistReplayGainSettings() {
+        guard let data = try? JSONEncoder().encode(replayGainSettings) else { return }
+        UserDefaults.standard.set(data, forKey: "replayGainSettings")
+    }
+
+    @Published private(set) var loopStart: TimeInterval?
+    @Published private(set) var loopEnd: TimeInterval?
+
+    var hasPlaybackLoop: Bool {
+        guard let start = loopStart, let end = loopEnd else { return false }
+        return end > start
+    }
+
+    var loopHelp: String {
+        if loopStart == nil {
+            return L10n.string("A–B: задать точку A")
+        }
+        if loopEnd == nil {
+            return L10n.string("A–B: задать точку B")
+        }
+        return L10n.string("A–B: сбросить")
+    }
+
+    func cyclePlaybackLoop() {
+        guard currentStation == nil, currentTrack != nil, duration > 0 else { return }
+        let now = min(max(0, position), duration)
+
+        if loopStart == nil {
+            loopStart = now
+            loopEnd = nil
+            return
+        }
+
+        if let start = loopStart, loopEnd == nil {
+            let end = min(duration, max(now, start + 0.5))
+            if end > start + 0.1 {
+                loopEnd = end
+            } else {
+                loopStart = now
+                loopEnd = nil
+            }
+            return
+        }
+
+        clearPlaybackLoop()
+    }
+
+    func setPlaybackLoop(start: TimeInterval, end: TimeInterval?) {
+        guard currentStation == nil, currentTrack != nil, duration > 0 else { return }
+        let lower = min(max(0, start), duration)
+        loopStart = lower
+        if let end {
+            let upper = min(max(0, end), duration)
+            loopEnd = upper > lower + 0.05 ? upper : nil
+        } else {
+            loopEnd = nil
+        }
+    }
+
+    func clearPlaybackLoop() {
+        loopStart = nil
+        loopEnd = nil
+    }
+
+    private func enforcePlaybackLoop() {
+        guard isPlaying,
+              let start = loopStart,
+              let end = loopEnd,
+              end > start,
+              position >= end - 0.02 else { return }
+        seek(to: start)
+    }
+
     @Published var errorMessage: String?
     @Published private(set) var usesDSPEqualizer = false
     @Published private(set) var isDSD = false
@@ -224,6 +325,10 @@ final class PlayerEngine: ObservableObject {
         if let raw = UserDefaults.standard.string(forKey: "replayGainMode"),
            let mode = ReplayGainMode(rawValue: raw) {
             replayGainMode = mode
+        }
+        if let data = UserDefaults.standard.data(forKey: "replayGainSettings"),
+           let settings = try? JSONDecoder().decode(ReplayGainPlaybackSettings.self, from: data) {
+            replayGainSettings = settings.sanitized()
         }
         crossfadeSeconds = UserDefaults.standard.object(forKey: "crossfadeSeconds") as? Double ?? 0
         transitionFadeSeconds = UserDefaults.standard.object(forKey: "transitionFadeSeconds") as? Double ?? 1.0
@@ -463,6 +568,7 @@ final class PlayerEngine: ObservableObject {
     }
 
     func load(_ track: Track, autoplay: Bool) {
+        clearPlaybackLoop()
         if ["dsf", "dff"].contains(track.url.pathExtension.lowercased()) {
             loadDSD(track, autoplay: autoplay)
             return
@@ -1044,6 +1150,7 @@ final class PlayerEngine: ObservableObject {
         seekFrame = state.startFrame
         totalFrames = state.file.length
         duration = state.duration
+        clearPlaybackLoop()
         currentTrack = state.track
         queueIndex = state.index
         generation = state.incomingToken
@@ -1137,6 +1244,7 @@ final class PlayerEngine: ObservableObject {
                 guard let self, self.isPlaying, self.currentStation == nil, self.sampleRate > 0 else { return }
                 if let dsd = self.dsd {
                     self.position = min(self.duration, dsd.position)
+                    self.enforcePlaybackLoop()
                     if dsd.finished {
                         if self.repeatMode == .one {
                             dsd.seek(to: 0)
@@ -1153,6 +1261,7 @@ final class PlayerEngine: ObservableObject {
                 }
                 let played = Double(self.currentFrame() - self.startFrame) / self.sampleRate
                 self.position = min(self.duration, max(0, played))
+                self.enforcePlaybackLoop()
                 self.applyFade()
                 self.startCrossfadeIfNeeded()
                 self.tick += 1

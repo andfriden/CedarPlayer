@@ -702,6 +702,56 @@ final class Library: ObservableObject {
         return updated
     }
 
+    @discardableResult
+    func addBookmark(to trackID: UUID,
+                     name: String,
+                     position: TimeInterval,
+                     endPosition: TimeInterval? = nil) -> Track? {
+        guard let index = tracks.firstIndex(where: { $0.id == trackID }) else { return nil }
+        let duration = max(0, tracks[index].duration)
+        let start = min(max(0, position), duration)
+        var end = endPosition.map { min(max($0, start), duration) }
+        if let value = end, value <= start + 0.05 { end = nil }
+
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bookmark = TrackBookmark(name: trimmed.isEmpty ? L10n.string("Закладка") : trimmed,
+                                     position: start,
+                                     endPosition: end)
+        var changed = tracks
+        changed[index].bookmarks.append(bookmark)
+        changed[index].bookmarks.sort {
+            if $0.position != $1.position { return $0.position < $1.position }
+            return $0.createdAt < $1.createdAt
+        }
+        tracks = changed
+        return tracks[index]
+    }
+
+    @discardableResult
+    func removeBookmark(_ bookmarkID: UUID, from trackID: UUID) -> Track? {
+        guard let index = tracks.firstIndex(where: { $0.id == trackID }) else { return nil }
+        var changed = tracks
+        changed[index].bookmarks.removeAll { $0.id == bookmarkID }
+        tracks = changed
+        return tracks[index]
+    }
+
+    @discardableResult
+    func renameBookmark(_ bookmarkID: UUID,
+                        in trackID: UUID,
+                        to name: String) -> Track? {
+        guard let trackIndex = tracks.firstIndex(where: { $0.id == trackID }),
+              let bookmarkIndex = tracks[trackIndex].bookmarks.firstIndex(where: { $0.id == bookmarkID })
+        else { return nil }
+
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var changed = tracks
+        changed[trackIndex].bookmarks[bookmarkIndex].name = trimmed
+        tracks = changed
+        return tracks[trackIndex]
+    }
+
     /// Track rating 0…5.
     func setRating(_ rating: Int, for ids: Set<UUID>) {
         let clamped = min(max(rating, 0), 5)

@@ -164,7 +164,7 @@ final class ReplayGainScannerTests: XCTestCase {
         track.album = "Album"
         track.albumArtist = "Artist"
 
-        let scanner = ReplayGainScanner()
+        let scanner = makeScanner()
         let output = await scanner.scan(tracks: [track], mode: .track, writeTags: false)
 
         let values = try XCTUnwrap(output.values[track.id],
@@ -183,7 +183,7 @@ final class ReplayGainScannerTests: XCTestCase {
         var track = Track(url: url)
         track.title = "Unsupported"
 
-        let scanner = ReplayGainScanner()
+        let scanner = makeScanner()
         let output = await scanner.scan(tracks: [track], mode: .track, writeTags: true)
 
         XCTAssertNotNil(output.values[track.id]?.trackGainDB)
@@ -202,7 +202,7 @@ final class ReplayGainScannerTests: XCTestCase {
         quiet.title = "Quiet"
         quiet.album = "Same"
 
-        let scanner = ReplayGainScanner()
+        let scanner = makeScanner()
         let output = await scanner.scan(tracks: [loud, quiet], mode: .album, writeTags: false)
 
         let loudValues = try XCTUnwrap(output.values[loud.id], "errors=\(output.errors)")
@@ -211,6 +211,98 @@ final class ReplayGainScannerTests: XCTestCase {
         XCTAssertEqual(loudValues.albumGainDB, quietValues.albumGainDB)
         XCTAssertNotEqual(loudValues.trackGainDB, quietValues.trackGainDB)
         XCTAssertEqual(try XCTUnwrap(loudValues.albumPeak), 0.2, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testCacheHitSurvivesContentChangeWithSameKey() async throws {
+        let url = try makeWave(named: "cached.wav", amplitude: 0.1)
+        var track = Track(url: url)
+        track.title = "Cached"
+
+        let first = await makeScanner().scan(tracks: [track], mode: .track, writeTags: false)
+        let expected = try XCTUnwrap(first.values[track.id])
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        let modified = try XCTUnwrap(attributes[.modificationDate] as? Date)
+        let bytes = try Data(contentsOf: url)
+
+        // Same size and mtime, but no longer valid audio: a cache miss would
+        // fail to decode or measure it.
+        try Data(count: bytes.count).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: modified],
+                                              ofItemAtPath: url.path)
+
+        let second = await makeScanner().scan(tracks: [track], mode: .track, writeTags: false)
+        let actual = try XCTUnwrap(second.values[track.id], "errors=\(second.errors)")
+        XCTAssertEqual(actual.trackGainDB, expected.trackGainDB)
+        XCTAssertEqual(actual.trackPeak, expected.trackPeak)
+        XCTAssertTrue(second.errors.isEmpty)
+    }
+
+    @MainActor
+    func testAlbumCacheHitSurvivesContentChange() async throws {
+        let loudURL = try makeWave(named: "cache-loud.wav", amplitude: 0.2)
+        let quietURL = try makeWave(named: "cache-quiet.wav", amplitude: 0.1)
+        var loud = Track(url: loudURL)
+        loud.title = "Loud"
+        loud.album = "Cached Album"
+        var quiet = Track(url: quietURL)
+        quiet.title = "Quiet"
+        quiet.album = "Cached Album"
+
+        let first = await makeScanner().scan(tracks: [loud, quiet], mode: .album, writeTags: false)
+        let expectedLoud = try XCTUnwrap(first.values[loud.id])
+        let expectedQuiet = try XCTUnwrap(first.values[quiet.id])
+
+        for url in [loudURL, quietURL] {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            let modified = try XCTUnwrap(attributes[.modificationDate] as? Date)
+            let bytes = try Data(contentsOf: url)
+            try Data(count: bytes.count).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: modified],
+                                                  ofItemAtPath: url.path)
+        }
+
+        let second = await makeScanner().scan(tracks: [loud, quiet], mode: .album, writeTags: false)
+        XCTAssertEqual(second.values[loud.id]?.albumGainDB, expectedLoud.albumGainDB)
+        XCTAssertEqual(second.values[quiet.id]?.albumGainDB, expectedQuiet.albumGainDB)
+        XCTAssertEqual(second.values[loud.id]?.trackGainDB, expectedLoud.trackGainDB)
+        XCTAssertTrue(second.errors.isEmpty)
+    }
+
+    @MainActor
+    func testCacheInvalidatedWhenModificationDateChanges() async throws {
+        let url = try makeWave(named: "changed.wav", amplitude: 0.1)
+        var track = Track(url: url)
+        track.title = "Changed"
+
+        let first = await makeScanner().scan(tracks: [track], mode: .track, writeTags: false)
+        XCTAssertNotNil(first.values[track.id])
+
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(10)],
+            ofItemAtPath: url.path
+        )
+        try FileManager.default.removeItem(at: url)
+
+        let second = await makeScanner().scan(tracks: [track], mode: .track, writeTags: false)
+        XCTAssertNil(second.values[track.id])
+        XCTAssertTrue(second.errors.contains { $0.contains("не найден") })
+    }
+
+    @MainActor
+    func testCorruptCacheIsIgnored() async throws {
+        let url = try makeWave(named: "corrupt-cache.wav", amplitude: 0.1)
+        var track = Track(url: url)
+        track.title = "Corrupt Cache"
+        try Data("not json".utf8).write(to: directory.appendingPathComponent("replaygain-cache.json"))
+
+        let output = await makeScanner().scan(tracks: [track], mode: .track, writeTags: false)
+        XCTAssertNotNil(output.values[track.id]?.trackGainDB)
+    }
+
+    @MainActor
+    private func makeScanner() -> ReplayGainScanner {
+        ReplayGainScanner(cacheURL: directory.appendingPathComponent("replaygain-cache.json"))
     }
 
     private func makeWave(named name: String, amplitude: Float) throws -> URL {

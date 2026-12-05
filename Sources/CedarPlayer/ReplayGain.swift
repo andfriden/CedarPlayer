@@ -1,7 +1,7 @@
 import Foundation
 
 /// ReplayGain tag values, independent of the file format.
-struct ReplayGainTags: Equatable {
+struct ReplayGainTags: Codable, Equatable {
     var trackGainDB: Double?
     var trackPeak: Double?
     var albumGainDB: Double?
@@ -82,6 +82,37 @@ enum ReplayGainMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Playback-side ReplayGain controls. These values are applied when audio
+/// is rendered and are never written into ReplayGain tags.
+struct ReplayGainPlaybackSettings: Codable, Equatable {
+    /// Manual correction added after the automatic track/album gain.
+    var preampDB: Double = 0
+
+    /// Limits the final gain so the selected peak cannot exceed `maxPeakDBFS`.
+    var preventClipping: Bool = true
+
+    /// Ceiling for clipping protection, in dBFS.
+    var maxPeakDBFS: Double = 0
+
+    static let preampRange = -12.0...12.0
+    static let maxPeakRange = -6.0...0.0
+
+    /// Returns a copy with finite, in-range values.
+    func sanitized() -> Self {
+        var copy = self
+        copy.preampDB = Self.clamped(preampDB, to: Self.preampRange, fallback: 0)
+        copy.maxPeakDBFS = Self.clamped(maxPeakDBFS, to: Self.maxPeakRange, fallback: 0)
+        return copy
+    }
+
+    private static func clamped(_ value: Double,
+                                to range: ClosedRange<Double>,
+                                fallback: Double) -> Double {
+        guard value.isFinite else { return fallback }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
+}
+
 /// ReplayGain: the tag value and a safe gain factor.
 enum ReplayGain {
     /// ReplayGain 2.0 reference: 89 dB SPL, equivalent to -18 LUFS.
@@ -90,6 +121,7 @@ enum ReplayGain {
     /// Upper boost limit to keep quiet recordings from clipping.
     static let maxBoostDB: Double = 6
     static let minGainDB: Double = -24
+    static let maxTotalGainDB: Double = 12
 
     /// Gain in dB for an EBU R128 integrated loudness.
     static func gainDB(forLoudness loudness: Double) -> Double {
@@ -118,30 +150,73 @@ enum ReplayGain {
             .trimmingCharacters(in: .whitespaces))
     }
 
-    /// Final gain in dB for the selected ReplayGain mode. Album mode falls
-    /// back to track values when the file has no album tags.
+    /// Final gain in dB for the selected ReplayGain mode, including the
+    /// manual preamp and optional peak limiting. Album mode falls back to
+    /// track values when the file has no album tags.
+    static func effectiveDB(trackGainDB: Double?,
+                            trackPeak: Double?,
+                            albumGainDB: Double?,
+                            albumPeak: Double?,
+                            mode: ReplayGainMode,
+                            settings: ReplayGainPlaybackSettings) -> Double {
+        let settings = settings.sanitized()
+        let selected = selectedValues(trackGainDB: trackGainDB,
+                                      trackPeak: trackPeak,
+                                      albumGainDB: albumGainDB,
+                                      albumPeak: albumPeak,
+                                      mode: mode)
+        guard let gain = selected.gainDB, gain.isFinite else { return 0 }
+
+        var db = min(max(gain, minGainDB), maxBoostDB)
+        db += settings.preampDB
+
+        if settings.preventClipping,
+           let peak = selected.peak,
+           peak.isFinite,
+           peak > 0.0001 {
+            let peakDBFS = 20 * log10(peak)
+            db = min(db, settings.maxPeakDBFS - peakDBFS)
+        }
+
+        return min(db, maxTotalGainDB)
+    }
+
+    /// Playback overload used by callers that do not customize preamp/clipping.
     static func effectiveDB(trackGainDB: Double?,
                             trackPeak: Double?,
                             albumGainDB: Double?,
                             albumPeak: Double?,
                             mode: ReplayGainMode) -> Double {
-        switch mode {
-        case .track:
-            return effectiveDB(trackGainDB: trackGainDB, peak: trackPeak)
-        case .album:
-            return effectiveDB(trackGainDB: albumGainDB ?? trackGainDB,
-                               peak: albumPeak ?? trackPeak)
-        }
+        effectiveDB(trackGainDB: trackGainDB,
+                    trackPeak: trackPeak,
+                    albumGainDB: albumGainDB,
+                    albumPeak: albumPeak,
+                    mode: mode,
+                    settings: ReplayGainPlaybackSettings())
     }
 
-    /// Final gain in dB taking the peak into account.
+    /// Backward-compatible track-only overload.
     static func effectiveDB(trackGainDB: Double?, peak: Double?) -> Double {
-        guard let gain = trackGainDB, gain.isFinite else { return 0 }
-        var db = min(max(gain, minGainDB), maxBoostDB)
-        if let peak, peak > 0.0001 {
-            db = min(db, 20 * log10(1 / peak))
+        effectiveDB(trackGainDB: trackGainDB,
+                    trackPeak: peak,
+                    albumGainDB: nil,
+                    albumPeak: nil,
+                    mode: .track,
+                    settings: ReplayGainPlaybackSettings())
+    }
+
+    private static func selectedValues(trackGainDB: Double?,
+                                       trackPeak: Double?,
+                                       albumGainDB: Double?,
+                                       albumPeak: Double?,
+                                       mode: ReplayGainMode) -> (gainDB: Double?, peak: Double?) {
+        switch mode {
+        case .track:
+            return (trackGainDB, trackPeak)
+        case .album:
+            return (albumGainDB ?? trackGainDB,
+                    albumPeak ?? trackPeak)
         }
-        return db
     }
 
     /// Gain factor (for checks and display).

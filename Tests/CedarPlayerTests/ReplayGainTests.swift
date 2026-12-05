@@ -46,6 +46,204 @@ final class ReplayGainMathTests: XCTestCase {
     }
 }
 
+final class ReplayGainEffectiveGainTests: XCTestCase {
+    private let noPreamp = ReplayGainPlaybackSettings()
+
+    func testPeakLimitAtZeroDBFS() {
+        let peak = 0.8
+        let allowed = -20 * log10(peak) // 0 dBFS ceiling minus peak level.
+        let gain = ReplayGain.effectiveDB(trackGainDB: 6,
+                                          trackPeak: peak,
+                                          albumGainDB: nil,
+                                          albumPeak: nil,
+                                          mode: .track,
+                                          settings: noPreamp)
+        XCTAssertEqual(gain, allowed, accuracy: 0.0001)
+    }
+
+    func testPeakLimitAtMinusOneDBFS() {
+        let peak = 0.8
+        let allowed = -1 - 20 * log10(peak)
+        let settings = ReplayGainPlaybackSettings(maxPeakDBFS: -1)
+        let gain = ReplayGain.effectiveDB(trackGainDB: 6,
+                                          trackPeak: peak,
+                                          albumGainDB: nil,
+                                          albumPeak: nil,
+                                          mode: .track,
+                                          settings: settings)
+        XCTAssertEqual(gain, allowed, accuracy: 0.0001)
+    }
+
+    func testPreampIsAppliedBeforePeakLimit() {
+        let settings = ReplayGainPlaybackSettings(preampDB: 3)
+        let gain = ReplayGain.effectiveDB(trackGainDB: -6,
+                                          trackPeak: 0.8,
+                                          albumGainDB: nil,
+                                          albumPeak: nil,
+                                          mode: .track,
+                                          settings: settings)
+        XCTAssertEqual(gain, -3, accuracy: 0.0001)
+    }
+
+    func testPeakLimitWinsOverPreamp() {
+        let settings = ReplayGainPlaybackSettings(preampDB: 3)
+        let gain = ReplayGain.effectiveDB(trackGainDB: 6,
+                                          trackPeak: 0.8,
+                                          albumGainDB: nil,
+                                          albumPeak: nil,
+                                          mode: .track,
+                                          settings: settings)
+        XCTAssertEqual(gain, -20 * log10(0.8), accuracy: 0.0001)
+    }
+
+    func testAlbumPeakIsUsedInAlbumMode() {
+        let gain = ReplayGain.effectiveDB(trackGainDB: 0,
+                                          trackPeak: 0.95,
+                                          albumGainDB: 6,
+                                          albumPeak: 0.8,
+                                          mode: .album,
+                                          settings: noPreamp)
+        XCTAssertEqual(gain, -20 * log10(0.8), accuracy: 0.0001)
+    }
+
+    func testClippingProtectionCanBeDisabled() {
+        let settings = ReplayGainPlaybackSettings(preampDB: 3,
+                                                  preventClipping: false)
+        let gain = ReplayGain.effectiveDB(trackGainDB: 6,
+                                          trackPeak: 0.8,
+                                          albumGainDB: nil,
+                                          albumPeak: nil,
+                                          mode: .track,
+                                          settings: settings)
+        XCTAssertEqual(gain, 9, accuracy: 0.0001)
+    }
+
+    func testFinalGainIsCapped() {
+        let settings = ReplayGainPlaybackSettings(preampDB: 12,
+                                                  preventClipping: false)
+        let gain = ReplayGain.effectiveDB(trackGainDB: 6,
+                                          trackPeak: nil,
+                                          albumGainDB: nil,
+                                          albumPeak: nil,
+                                          mode: .track,
+                                          settings: settings)
+        XCTAssertEqual(gain, ReplayGain.maxTotalGainDB, accuracy: 0.0001)
+    }
+
+    func testNonFinitePeakDoesNotProduceInfinity() {
+        let gain = ReplayGain.effectiveDB(trackGainDB: 6,
+                                          trackPeak: .infinity,
+                                          albumGainDB: nil,
+                                          albumPeak: nil,
+                                          mode: .track,
+                                          settings: noPreamp)
+        XCTAssertEqual(gain, 6, accuracy: 0.0001)
+    }
+}
+
+final class ReplayGainPlaybackSettingsTests: XCTestCase {
+    func testDefaults() {
+        let settings = ReplayGainPlaybackSettings()
+        XCTAssertEqual(settings.preampDB, 0)
+        XCTAssertTrue(settings.preventClipping)
+        XCTAssertEqual(settings.maxPeakDBFS, 0)
+    }
+
+    func testPreampBoundsAreInclusiveAndClamped() {
+        let cases: [(Double, Double)] = [
+            (-100, -12),
+            (-12, -12),
+            (-0.1, -0.1),
+            (0, 0),
+            (12, 12),
+            (100, 12)
+        ]
+        for (input, expected) in cases {
+            let settings = ReplayGainPlaybackSettings(preampDB: input)
+            XCTAssertEqual(settings.sanitized().preampDB, expected, accuracy: 0.0001,
+                           "preamp \(input)")
+        }
+    }
+
+    func testNonFiniteValuesFallBackToDefaults() {
+        for value in [Double.nan, .infinity, -.infinity] {
+            let settings = ReplayGainPlaybackSettings(preampDB: value,
+                                                      maxPeakDBFS: value)
+            let sanitized = settings.sanitized()
+            XCTAssertEqual(sanitized.preampDB, 0, accuracy: 0.0001)
+            XCTAssertEqual(sanitized.maxPeakDBFS, 0, accuracy: 0.0001)
+        }
+    }
+
+    func testMaxPeakBoundsAndClippingFlag() {
+        XCTAssertEqual(ReplayGainPlaybackSettings(maxPeakDBFS: -100).sanitized().maxPeakDBFS,
+                       -6, accuracy: 0.0001)
+        XCTAssertEqual(ReplayGainPlaybackSettings(maxPeakDBFS: 100).sanitized().maxPeakDBFS,
+                       0, accuracy: 0.0001)
+        XCTAssertFalse(ReplayGainPlaybackSettings(preventClipping: false)
+            .sanitized().preventClipping)
+    }
+
+    func testSanitizedDoesNotMutateOriginal() {
+        let original = ReplayGainPlaybackSettings(preampDB: 40, maxPeakDBFS: 8)
+        let sanitized = original.sanitized()
+        XCTAssertEqual(original.preampDB, 40)
+        XCTAssertEqual(original.maxPeakDBFS, 8)
+        XCTAssertEqual(sanitized.preampDB, 12)
+        XCTAssertEqual(sanitized.maxPeakDBFS, 0)
+    }
+
+    func testSettingsAndTagsRoundTripThroughJSON() throws {
+        let settings = ReplayGainPlaybackSettings(preampDB: -3.5,
+                                                  preventClipping: false,
+                                                  maxPeakDBFS: -1)
+        let decodedSettings = try JSONDecoder().decode(
+            ReplayGainPlaybackSettings.self,
+            from: JSONEncoder().encode(settings)
+        )
+        XCTAssertEqual(decodedSettings, settings)
+
+        let tags = ReplayGainTags(trackGainDB: -7.25,
+                                  trackPeak: 0.91,
+                                  albumGainDB: -6.5,
+                                  albumPeak: 0.95)
+        let decodedTags = try JSONDecoder().decode(
+            ReplayGainTags.self,
+            from: JSONEncoder().encode(tags)
+        )
+        XCTAssertEqual(decodedTags, tags)
+    }
+}
+
+@MainActor
+final class PlayerEngineReplayGainSettingsTests: XCTestCase {
+    func testSettersClampAndPersistSettings() throws {
+        let defaults = UserDefaults.standard
+        let previous = defaults.data(forKey: "replayGainSettings")
+        defaults.removeObject(forKey: "replayGainSettings")
+        defer {
+            if let previous {
+                defaults.set(previous, forKey: "replayGainSettings")
+            } else {
+                defaults.removeObject(forKey: "replayGainSettings")
+            }
+        }
+
+        let engine = PlayerEngine()
+        engine.setReplayGainPreamp(100)
+        engine.setReplayGainClippingProtection(false)
+        engine.setReplayGainMaxPeak(-100)
+
+        XCTAssertEqual(engine.replayGainSettings.preampDB, 12, accuracy: 0.0001)
+        XCTAssertFalse(engine.replayGainSettings.preventClipping)
+        XCTAssertEqual(engine.replayGainSettings.maxPeakDBFS, -6, accuracy: 0.0001)
+
+        let data = try XCTUnwrap(defaults.data(forKey: "replayGainSettings"))
+        let persisted = try JSONDecoder().decode(ReplayGainPlaybackSettings.self, from: data)
+        XCTAssertEqual(persisted, engine.replayGainSettings)
+    }
+}
+
 final class ReplayGainTagTests: XCTestCase {
     private var directory: URL!
 

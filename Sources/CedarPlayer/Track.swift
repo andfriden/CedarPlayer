@@ -2,6 +2,28 @@ import Foundation
 import AVFoundation
 import CoreMedia
 
+/// A user bookmark inside a track. Bookmarks live in the library JSON and
+/// are removed together with the track.
+struct TrackBookmark: Identifiable, Codable, Hashable {
+    let id: UUID
+    var name: String
+    var position: TimeInterval
+    var endPosition: TimeInterval?
+    var createdAt: Date
+
+    init(id: UUID = UUID(),
+         name: String,
+         position: TimeInterval,
+         endPosition: TimeInterval? = nil,
+         createdAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.position = position
+        self.endPosition = endPosition
+        self.createdAt = createdAt
+    }
+}
+
 struct Track: Identifiable, Hashable, Codable {
     let id: UUID
     var url: URL
@@ -27,6 +49,7 @@ struct Track: Identifiable, Hashable, Codable {
     var replayGainPeak: Double?
     var replayGainAlbumDB: Double?
     var replayGainAlbumPeak: Double?
+    var bookmarks: [TrackBookmark] = []
     var cueStart: TimeInterval?
     var cueEnd: TimeInterval?
     /// File was missing on the last check; not written to JSON.
@@ -57,6 +80,7 @@ struct Track: Identifiable, Hashable, Codable {
         self.replayGainPeak = nil
         self.replayGainAlbumDB = nil
         self.replayGainAlbumPeak = nil
+        self.bookmarks = []
         self.cueStart = nil
         self.cueEnd = nil
     }
@@ -338,7 +362,7 @@ extension Track {
         case genre, year, composer, discNumber, rating
         case duration, sampleRate, bitDepth, channels, bitrate
         case addedAt, artwork, artworkID, replayGainDB, replayGainPeak
-        case replayGainAlbumDB, replayGainAlbumPeak, cueStart, cueEnd
+        case replayGainAlbumDB, replayGainAlbumPeak, bookmarks, cueStart, cueEnd
     }
 
     init(from decoder: Decoder) throws {
@@ -365,6 +389,7 @@ extension Track {
         replayGainPeak = try container.decodeIfPresent(Double.self, forKey: .replayGainPeak)
         replayGainAlbumDB = try container.decodeIfPresent(Double.self, forKey: .replayGainAlbumDB)
         replayGainAlbumPeak = try container.decodeIfPresent(Double.self, forKey: .replayGainAlbumPeak)
+        bookmarks = try container.decodeIfPresent([TrackBookmark].self, forKey: .bookmarks) ?? []
         cueStart = try container.decodeIfPresent(TimeInterval.self, forKey: .cueStart)
         cueEnd = try container.decodeIfPresent(TimeInterval.self, forKey: .cueEnd)
         artworkID = try container.decodeIfPresent(String.self, forKey: .artworkID)
@@ -405,6 +430,7 @@ extension Track {
         try container.encodeIfPresent(replayGainPeak, forKey: .replayGainPeak)
         try container.encodeIfPresent(replayGainAlbumDB, forKey: .replayGainAlbumDB)
         try container.encodeIfPresent(replayGainAlbumPeak, forKey: .replayGainAlbumPeak)
+        try container.encode(bookmarks, forKey: .bookmarks)
         try container.encodeIfPresent(cueStart, forKey: .cueStart)
         try container.encodeIfPresent(cueEnd, forKey: .cueEnd)
 

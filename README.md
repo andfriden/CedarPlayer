@@ -34,8 +34,9 @@ resources are not used.
   the new one enters; seeking, pausing and manual switching cancel the transition.
 - ReplayGain leveling with track or album mode: `REPLAYGAIN_TRACK_GAIN`/`PEAK`
   or `REPLAYGAIN_ALBUM_GAIN`/`PEAK` in FLAC and ID3 `TXXX`, with a separate gain
-  node before the mixer. Album mode falls back to track tags; boost is limited
-  to +6 dB and the selected peak. Enable it in Settings or via
+  node before the mixer. Album mode falls back to track tags; automatic boost
+  is limited to +6 dB, with a ±12 dB preamp and optional clipping protection
+  (0…−6 dBFS peak ceiling). Enable it in Settings or via
   “More → Volume leveling”.
 
 **Tags, artwork, editing**
@@ -48,8 +49,9 @@ resources are not used.
 - Tag writing (⌘T): FLAC and MP3 (ID3v2.4), including genre, year and composer;
   APIC artwork is preserved, audio data is not re-encoded, and writes are atomic.
 - ReplayGain scanner (pure Swift EBU R128): track, single-album and
-  albums-by-tags modes, progress and cancellation; writes FLAC/MP3 ReplayGain
-  tags and preserves other metadata.
+  albums-by-tags modes, progress and cancellation; results are cached by file
+  URL and modification date. Writes FLAC/MP3 ReplayGain tags and preserves
+  other metadata.
 - Automatic artwork search on import (enabled in Settings): tracks without an
   image are looked up in iTunes/Deezer by album and artist, and the result is
   applied to every track in the album.
@@ -440,8 +442,9 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
 - Выравнивание громкости по ReplayGain: режимы «по трекам» и «по альбому»,
   `REPLAYGAIN_TRACK_GAIN`/`PEAK` и `REPLAYGAIN_ALBUM_GAIN`/`PEAK` во FLAC и
   `TXXX` в ID3, отдельный узел усиления перед микшером. В альбомном режиме
-  используются альбомные теги, при их отсутствии — трековые; буст ограничен
-  +6 дБ и выбранным пиком. Включается в настройках или «Ещё → Выравнивать громкость».
+  используются альбомные теги, при их отсутствии — трековые; автоматический
+  буст ограничен +6 дБ, есть preamp ±12 дБ и защита от клиппинга с потолком
+  0…−6 dBFS. Включается в настройках или «Ещё → Выравнивать громкость».
 
 **Теги, обложки, правка**
 - Свои парсеры: FLAC (STREAMINFO, Vorbis comments, PICTURE), ID3v2.2/2.3/2.4,
@@ -454,8 +457,9 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
   композитора; обложка APIC сохраняется, аудиоданные не перекодируются, запись
   атомарная.
 - Сканер ReplayGain на чистом Swift (EBU R128): режимы «каждый трек», «один
-  альбом» и «альбомы по тегам», прогресс и отмена; пишет RG-теги во FLAC/MP3,
-  сохраняя остальные метаданные.
+  альбом» и «альбомы по тегам», прогресс и отмена; результаты кэшируются по
+  URL и дате изменения файла. Пишет RG-теги во FLAC/MP3, сохраняя остальные
+  метаданные.
 - Автопоиск обложек при импорте (включается в настройках): для треков без
   картинки запрос уходит в iTunes/Deezer по альбому и исполнителю, результат
   применяется ко всем трекам альбома.

@@ -110,9 +110,38 @@ struct SettingsView: View {
                     }
                 }
                 .disabled(!engine.isReplayGainEnabled)
+                Group {
+                    HStack {
+                        Text("Preamp")
+                        Slider(value: Binding(
+                            get: { engine.replayGainSettings.preampDB },
+                            set: { engine.setReplayGainPreamp($0) }
+                        ), in: ReplayGainPlaybackSettings.preampRange, step: 0.5)
+                        Text(ReplayGain.text(engine.replayGainSettings.preampDB))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 64, alignment: .trailing)
+                    }
+                    Toggle("Защита от клиппинга", isOn: Binding(
+                        get: { engine.replayGainSettings.preventClipping },
+                        set: { engine.setReplayGainClippingProtection($0) }
+                    ))
+                    Picker("Потолок пика", selection: Binding(
+                        get: { engine.replayGainSettings.maxPeakDBFS },
+                        set: { engine.setReplayGainMaxPeak($0) }
+                    )) {
+                        Text("0 dBFS").tag(0.0)
+                        Text("−1 dBFS").tag(-1.0)
+                        Text("−2 dBFS").tag(-2.0)
+                        Text("−3 dBFS").tag(-3.0)
+                        Text("−6 dBFS").tag(-6.0)
+                    }
+                    .disabled(!engine.replayGainSettings.preventClipping)
+                }
+                .disabled(!engine.isReplayGainEnabled)
                 Text(engine.replayGainMode == .album
                      ? "Используется REPLAYGAIN_ALBUM_GAIN и пик альбома; если альбомных тегов нет — трековые значения."
-                     : "Используется REPLAYGAIN_TRACK_GAIN и пик трека; буст ограничен +6 дБ.")
+                     : "Используется REPLAYGAIN_TRACK_GAIN и пик трека; буст автоматического gain ограничен +6 дБ.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

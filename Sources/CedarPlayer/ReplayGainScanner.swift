@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import CryptoKit
 
 enum ReplayGainScanMode: String, CaseIterable, Identifiable {
     case track
@@ -23,6 +24,17 @@ struct ReplayGainScanOutput {
     var cancelled = false
 }
 
+private struct ReplayGainCacheEntry: Codable {
+    var values: ReplayGainTags
+    var albumKey: String?
+    var updatedAt: Date
+}
+
+private struct ReplayGainCacheFile: Codable {
+    var version: Int = 1
+    var tracks: [String: ReplayGainCacheEntry] = [:]
+}
+
 /// Pure-Swift ReplayGain scanner. Audio decoding is done with AVFoundation,
 /// loudness with `EBU128Meter`; album gain is computed from the block
 /// energies of all tracks in the group.
@@ -37,6 +49,15 @@ final class ReplayGainScanner: ObservableObject {
 
     private var runTask: Task<ReplayGainScanOutput, Never>?
     private let maxConcurrent = 4
+    private let cacheURL: URL
+    private var cache: ReplayGainCacheFile
+
+    init(cacheURL: URL? = nil) {
+        let url = cacheURL
+            ?? Library.dataDirectory.appendingPathComponent("replaygain-cache.json")
+        self.cacheURL = url
+        self.cache = Self.loadCache(from: url)
+    }
 
     var fraction: Double {
         guard total > 0 else { return 0 }
@@ -99,6 +120,13 @@ final class ReplayGainScanner: ObservableObject {
                 break
             }
             currentTitle = group.title
+
+            if let cached = cachedValues(for: group, mode: mode) {
+                output.values.merge(cached) { _, new in new }
+                completed += group.tracks.count
+                continue
+            }
+
             let (measurements, groupErrors) = await measureGroup(group.tracks)
             output.errors.append(contentsOf: groupErrors)
             if Task.isCancelled {
@@ -145,7 +173,11 @@ final class ReplayGainScanner: ObservableObject {
                     }
                 }
             }
+
+            storeInCache(output.values, for: group, mode: mode)
         }
+
+        saveCache()
 
         if output.cancelled {
             output.errors.append(L10n.string("Сканирование отменено"))
@@ -154,19 +186,117 @@ final class ReplayGainScanner: ObservableObject {
         return output
     }
 
+    // MARK: - Cache
+
+    private static func loadCache(from url: URL) -> ReplayGainCacheFile {
+        guard let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(ReplayGainCacheFile.self, from: data),
+              file.version == 1 else {
+            return ReplayGainCacheFile()
+        }
+        return file
+    }
+
+    private func saveCache() {
+        let cutoff = Date().addingTimeInterval(-90 * 24 * 60 * 60)
+        cache.tracks = cache.tracks.filter { $0.value.updatedAt >= cutoff }
+
+        if cache.tracks.count > 10_000 {
+            let newest = cache.tracks
+                .sorted { $0.value.updatedAt > $1.value.updatedAt }
+                .prefix(10_000)
+            cache.tracks = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(cache) else { return }
+        try? data.write(to: cacheURL, options: .atomic)
+    }
+
+    private func trackKey(for track: Track) -> String? {
+        guard let values = try? track.url.resourceValues(
+            forKeys: [.contentModificationDateKey, .fileSizeKey]
+        ), let modified = values.contentModificationDate else {
+            return nil
+        }
+        let mtimeMilliseconds = Int64((modified.timeIntervalSince1970 * 1000).rounded())
+        return "\(track.url.standardizedFileURL.path)|\(mtimeMilliseconds)|\(values.fileSize ?? 0)"
+    }
+
+    private func cachedValues(for group: Group,
+                              mode: ReplayGainScanMode) -> [UUID: ReplayGainTags]? {
+        var result: [UUID: ReplayGainTags] = [:]
+
+        for track in group.tracks {
+            guard let key = trackKey(for: track),
+                  let entry = cache.tracks[key] else { return nil }
+
+            switch mode {
+            case .track:
+                guard let gain = entry.values.trackGainDB else { return nil }
+                result[track.id] = ReplayGainTags(trackGainDB: gain,
+                                                  trackPeak: entry.values.trackPeak)
+            case .album, .albumsFromTags:
+                guard let albumKey = group.cacheKey,
+                      entry.albumKey == albumKey,
+                      entry.values.trackGainDB != nil,
+                      entry.values.albumGainDB != nil else { return nil }
+                result[track.id] = entry.values
+            }
+        }
+        return result
+    }
+
+    private func storeInCache(_ values: [UUID: ReplayGainTags],
+                              for group: Group,
+                              mode: ReplayGainScanMode) {
+        for track in group.tracks {
+            guard let value = values[track.id],
+                  let key = trackKey(for: track) else { continue }
+
+            var entry = cache.tracks[key] ?? ReplayGainCacheEntry(
+                values: value,
+                albumKey: group.cacheKey,
+                updatedAt: Date()
+            )
+
+            if mode == .track {
+                entry.values = entry.values.merging(value)
+            } else {
+                entry.values = value
+                entry.albumKey = group.cacheKey
+            }
+            entry.updatedAt = Date()
+            cache.tracks[key] = entry
+        }
+    }
+
+    private func groupCacheKey(signature: String, tracks: [Track]) -> String {
+        let paths = tracks
+            .map { $0.url.standardizedFileURL.path }
+            .sorted()
+            .joined(separator: "\n")
+        let digest = SHA256.hash(data: Data("\(signature)\n\(paths)".utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
     // MARK: - Groups
 
     private struct Group {
         let title: String
         let tracks: [Track]
+        let cacheKey: String?
     }
 
     private func groups(from tracks: [Track], mode: ReplayGainScanMode) -> [Group] {
         switch mode {
         case .track:
-            return tracks.map { Group(title: $0.displayTitle, tracks: [$0]) }
+            return tracks.map { Group(title: $0.displayTitle, tracks: [$0], cacheKey: nil) }
         case .album:
-            return [Group(title: L10n.string("Выбранные треки"), tracks: tracks)]
+            return [Group(title: L10n.string("Выбранные треки"),
+                          tracks: tracks,
+                          cacheKey: groupCacheKey(signature: "selected", tracks: tracks))]
         case .albumsFromTags:
             var order: [String] = []
             var buckets: [String: [Track]] = [:]
@@ -185,7 +315,9 @@ final class ReplayGainScanner: ObservableObject {
                 let title = album.isEmpty
                     ? sorted.first?.url.deletingLastPathComponent().lastPathComponent ?? key
                     : album
-                return Group(title: title, tracks: sorted)
+                return Group(title: title,
+                             tracks: sorted,
+                             cacheKey: groupCacheKey(signature: key, tracks: sorted))
             }
         }
     }

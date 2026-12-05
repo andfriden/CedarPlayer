@@ -20,7 +20,8 @@ extension Library {
         "appearanceMode", "accentChoice", "appLanguage", "showFormatColumn",
         "resumeLastTrack", "checkForUpdates", "autoCoverSearch", "keepMiniOnTop",
         "meterStyle", "crossfadeSeconds", "transitionFadeSeconds",
-        "replayGainEnabled", "replayGainMode", "outputDeviceUID", "sortKey", "playlistSortAscending"
+        "replayGainEnabled", "replayGainMode", "replayGainSettings",
+        "outputDeviceUID", "sortKey", "playlistSortAscending"
     ]
 
     func presentBackupExportPanel() {
