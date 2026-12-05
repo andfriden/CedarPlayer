@@ -198,6 +198,22 @@ final class PlayerEngine: ObservableObject {
         UserDefaults.standard.set(data, forKey: "replayGainSettings")
     }
 
+    // MARK: Hosted Audio Unit
+
+    @Published private(set) var hostedAUInfo: HostedAudioUnitInfo?
+    @Published private(set) var hostedAUParameters: [HostedAudioUnitParameter] = []
+    @Published private(set) var hostedAULoading = false
+    @Published private(set) var hostedAUError: String?
+    @Published var isHostedAUEnabled = true {
+        didSet {
+            guard !isRestoringHostedAU else { return }
+            hostedAUNode?.auAudioUnit.shouldBypassEffect = !isHostedAUEnabled
+            persistHostedAudioUnitState()
+        }
+    }
+    private var isRestoringHostedAU = false
+    private static let hostedAUStateKey = "hostedAudioUnitState"
+
     @Published private(set) var loopStart: TimeInterval?
     @Published private(set) var loopEnd: TimeInterval?
 
@@ -317,6 +333,8 @@ final class PlayerEngine: ObservableObject {
         return node
     }()
     private let timePitch = AVAudioUnitTimePitch()
+    private var hostedAUNode: AVAudioUnit?
+    private var hostedAULoadToken = 0
 
     private var dsd: DSDPlayer?
     private var file: AVAudioFile?
@@ -349,6 +367,7 @@ final class PlayerEngine: ObservableObject {
         loadEQSettings()
         loadDSP()
         configureGraph()
+        restoreHostedAudioUnit()
         restoreOutputDevice()
         startTimer()
         loadUpNext()
@@ -551,6 +570,178 @@ final class PlayerEngine: ObservableObject {
                 legacy.bands[index].bandwidth = Float(1 / max(eqQ, 0.1))
             }
         }
+    }
+
+    // MARK: Hosted Audio Unit
+
+    /// Inserts a third-party effect between the equalizer and the reverb.
+    func loadHostedAudioUnit(_ info: HostedAudioUnitInfo) {
+        guard info.isEffect else { return }
+        beginHostedAULoad(info, fullState: nil, restoring: false)
+    }
+
+    func removeHostedAudioUnit() {
+        hostedAULoadToken += 1
+        hostedAULoading = false
+        hostedAUError = nil
+        guard let old = hostedAUNode else {
+            hostedAUInfo = nil
+            hostedAUParameters = []
+            UserDefaults.standard.removeObject(forKey: Self.hostedAUStateKey)
+            return
+        }
+
+        let usesEngine = !isDSD
+        let wasPlaying = usesEngine && isPlaying && currentStation == nil
+        if wasPlaying { pause() }
+        if usesEngine { engine.stop() }
+
+        engine.disconnectNodeOutput(equalizer)
+        engine.disconnectNodeOutput(old)
+        engine.detach(old)
+        hostedAUNode = nil
+        hostedAUInfo = nil
+        hostedAUParameters = []
+        engine.connect(equalizer, to: reverbNode, format: nil)
+        isHostedAUEnabled = true
+        UserDefaults.standard.removeObject(forKey: Self.hostedAUStateKey)
+
+        if usesEngine {
+            try? engine.start()
+            if wasPlaying { play() }
+        }
+    }
+
+    func clearHostedAUError() {
+        hostedAUError = nil
+    }
+
+    func setHostedAUParameter(id: String, value: Double) {
+        guard let parameter = hostedAUParameters.first(where: { $0.id == id })?.parameter else { return }
+        let clamped = min(max(Float(value), parameter.minValue), parameter.maxValue)
+        parameter.value = clamped
+    }
+
+    func persistHostedAudioUnitState() {
+        guard !isRestoringHostedAU,
+              let info = hostedAUInfo,
+              hostedAUNode != nil else { return }
+        guard let data = try? JSONEncoder().encode(HostedAudioUnitState(info: info,
+                                                                       enabled: isHostedAUEnabled,
+                                                                       fullState: hostedAUFullStateData()))
+        else { return }
+        UserDefaults.standard.set(data, forKey: Self.hostedAUStateKey)
+    }
+
+    private func restoreHostedAudioUnit() {
+        guard let data = UserDefaults.standard.data(forKey: Self.hostedAUStateKey) else { return }
+        guard let state = try? JSONDecoder().decode(HostedAudioUnitState.self, from: data),
+              state.info.isEffect else {
+            UserDefaults.standard.removeObject(forKey: Self.hostedAUStateKey)
+            return
+        }
+
+        isRestoringHostedAU = true
+        isHostedAUEnabled = state.enabled
+        isRestoringHostedAU = false
+        beginHostedAULoad(state.info, fullState: state.fullState, restoring: true)
+    }
+
+    private func beginHostedAULoad(_ info: HostedAudioUnitInfo,
+                                   fullState: Data?,
+                                   restoring: Bool) {
+        hostedAULoadToken += 1
+        let token = hostedAULoadToken
+        hostedAULoading = true
+        hostedAUError = nil
+
+        AVAudioUnit.instantiate(with: info.componentDescription, options: []) { [weak self] unit, error in
+            Task { @MainActor in
+                guard let self, self.hostedAULoadToken == token else { return }
+                self.hostedAULoading = false
+                if let error {
+                    self.hostedAUError = L10n.format("Не удалось загрузить Audio Unit: %@",
+                                                     error.localizedDescription)
+                    if restoring {
+                        UserDefaults.standard.removeObject(forKey: Self.hostedAUStateKey)
+                    }
+                    return
+                }
+                guard let unit else {
+                    self.hostedAUError = L10n.string("Не удалось загрузить Audio Unit.")
+                    if restoring {
+                        UserDefaults.standard.removeObject(forKey: Self.hostedAUStateKey)
+                    }
+                    return
+                }
+                self.installHostedAudioUnit(unit, info: info, fullState: fullState)
+            }
+        }
+    }
+
+    private func installHostedAudioUnit(_ unit: AVAudioUnit,
+                                       info: HostedAudioUnitInfo,
+                                       fullState: Data?) {
+        let usesEngine = !isDSD
+        let wasPlaying = usesEngine && isPlaying && currentStation == nil
+        if wasPlaying { pause() }
+        if usesEngine { engine.stop() }
+
+        if let old = hostedAUNode {
+            engine.disconnectNodeOutput(equalizer)
+            engine.disconnectNodeOutput(old)
+            engine.detach(old)
+        } else {
+            engine.disconnectNodeOutput(equalizer)
+        }
+
+        engine.attach(unit)
+        engine.connect(equalizer, to: unit, format: nil)
+        engine.connect(unit, to: reverbNode, format: nil)
+        unit.auAudioUnit.shouldBypassEffect = !isHostedAUEnabled
+        if let fullState,
+           let object = try? PropertyListSerialization.propertyList(from: fullState,
+                                                                    options: [],
+                                                                    format: nil),
+           let plist = object as? [String: Any] {
+            unit.auAudioUnit.fullState = plist
+        }
+
+        hostedAUNode = unit
+        hostedAUInfo = info
+        hostedAUParameters = (unit.auAudioUnit.parameterTree?.allParameters ?? [])
+            .compactMap { HostedAudioUnitParameter($0) }
+
+        if usesEngine {
+            do {
+                try engine.start()
+                if wasPlaying { play() }
+            } catch {
+                engine.disconnectNodeOutput(equalizer)
+                engine.disconnectNodeOutput(unit)
+                engine.detach(unit)
+                hostedAUNode = nil
+                hostedAUInfo = nil
+                hostedAUParameters = []
+                engine.connect(equalizer, to: reverbNode, format: nil)
+                try? engine.start()
+                if wasPlaying { play() }
+                hostedAUError = L10n.format("Audio Unit не запустился: %@",
+                                             error.localizedDescription)
+                UserDefaults.standard.removeObject(forKey: Self.hostedAUStateKey)
+                return
+            }
+        }
+
+        hostedAUError = nil
+        persistHostedAudioUnitState()
+    }
+
+    private func hostedAUFullStateData() -> Data? {
+        guard let fullState = hostedAUNode?.auAudioUnit.fullState else { return nil }
+        return try? PropertyListSerialization.data(fromPropertyList: fullState,
+                                                   format: .binary,
+                                                   options: 0)
     }
 
     // MARK: Loading

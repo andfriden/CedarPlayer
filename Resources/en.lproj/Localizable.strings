@@ -393,3 +393,21 @@
 "Выбрать все треки" = "Select All Tracks";
 
 "Удалить выбранные" = "Delete Selected";
+
+"Сторонние эффекты · после эквалайзера" = "Third-Party Effects After the Equalizer";
+"Загрузка…" = "Loading…";
+"Включён" = "Enabled";
+"Эффект встроен после эквалайзера и перед реверберацией." = "The effect is inserted after the equalizer and before the reverb.";
+"Скрыть список" = "Hide List";
+"Другой эффект…" = "Another Effect…";
+"Скрыть" = "Dismiss";
+"Выберите эффект" = "Choose an Effect";
+"Обновить" = "Refresh";
+"Поиск эффектов" = "Search Effects";
+"Audio Units не найдены. Установите AUv3-эффект в систему." = "No Audio Units found. Install an AUv3 effect on your Mac.";
+"Выбрать" = "Use";
+"Параметры" = "Parameters";
+"У этого эффекта нет параметров." = "This effect has no parameters.";
+"Не удалось загрузить Audio Unit: %@" = "Could Not Load the Audio Unit: %@";
+"Не удалось загрузить Audio Unit." = "Could Not Load the Audio Unit.";
+"Audio Unit не запустился: %@" = "The Audio Unit Could Not Start: %@";

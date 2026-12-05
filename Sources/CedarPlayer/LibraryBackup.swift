@@ -21,6 +21,7 @@ extension Library {
         "resumeLastTrack", "checkForUpdates", "autoCoverSearch", "keepMiniOnTop",
         "meterStyle", "crossfadeSeconds", "transitionFadeSeconds",
         "replayGainEnabled", "replayGainMode", "replayGainSettings", "pitchCents",
+        "hostedAudioUnitState",
         "outputDeviceUID", "sortKey", "playlistSortAscending"
     ]
 

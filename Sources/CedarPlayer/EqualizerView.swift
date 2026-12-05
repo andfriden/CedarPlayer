@@ -3,6 +3,7 @@ import SwiftUI
 private enum ProcessingTab: String, CaseIterable, Identifiable {
     case equalizer
     case dsp
+    case audioUnit
 
     var id: String { rawValue }
 
@@ -10,6 +11,7 @@ private enum ProcessingTab: String, CaseIterable, Identifiable {
         switch self {
         case .equalizer: return "Эквалайзер"
         case .dsp: return "DSP"
+        case .audioUnit: return "Audio Units"
         }
     }
 }
@@ -52,6 +54,8 @@ struct EqualizerView: View {
                         DSPControls()
                             .padding(Theme.Space.xl)
                     }
+                case .audioUnit:
+                    AudioUnitHostView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -84,7 +88,9 @@ struct EqualizerView: View {
                     .foregroundStyle(Theme.text)
                 Text(tab == .equalizer
                      ? "12 полос · 60 Гц – 16 кГц · Q 0.5–7"
-                     : "Тембр, стерео, фильтры и реверберация")
+                     : tab == .dsp
+                     ? "Тембр, стерео, фильтры и реверберация"
+                     : L10n.string("Сторонние эффекты · после эквалайзера"))
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.secondaryText)
             }
@@ -97,7 +103,7 @@ struct EqualizerView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(width: 188)
+            .frame(width: 276)
             .accessibilityLabel("Раздел обработки звука")
 
             if tab == .equalizer {
@@ -113,7 +119,7 @@ struct EqualizerView: View {
                     .toggleStyle(.switch)
                     .font(Theme.Fonts.artist)
                     .foregroundStyle(Theme.secondaryText)
-            } else {
+            } else if tab == .dsp {
                 Toggle("Bypass", isOn: dspBypass)
                     .toggleStyle(.switch)
                     .font(Theme.Fonts.artist)

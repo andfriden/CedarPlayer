@@ -99,6 +99,10 @@ resources are not used.
 - Built-in DSP: a peaking-biquad cascade per channel through `vDSP_biquadm` in
   an `AUAudioUnit`, without resampling; 12 bands from 60 Hz to 16 kHz, Q 0.5–7,
   preamp ±15 dB, treble, stereo width, filters and reverb.
+- Hosted Audio Units: the “Audio Units” tab lists installed AUv3 effects,
+  inserts one between the equalizer and the reverb, exposes writable
+  parameters, and remembers the selection, bypass and plug-in state between
+  launches.
 - Presets and settings persisted between launches.
 - Visualizer with 5 styles: segments, bars, LED dots, FFT spectrum (1024
   points, 48 bands) and a seekable waveform. The first four styles change on
@@ -343,6 +347,7 @@ CedarPlayer/
     ├── ContentView.swift         “Library” window
     ├── MeterViews.swift          visualizer styles and VU meter
     ├── WaveformView.swift        waveform analyzer, cache and seek strip
+    ├── HostedAudioUnits.swift    third-party Audio Unit picker and parameters
     ├── EqualizerView.swift       equalizer
     ├── PlayerWindowView.swift    lyrics, mini player
     ├── ArtworkWindowView.swift   artwork window
@@ -507,6 +512,10 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
   предусилитель ±15 дБ, тембр, стерео, фильтры и реверберация.
 - Свой DSP: каскад peaking-biquad на канал через `vDSP_biquadm` в `AUAudioUnit`,
   без ресемплинга.
+- Сторонние Audio Units: вкладка «Audio Units» показывает установленные
+  AUv3-эффекты, вставляет выбранный между эквалайзером и реверберацией,
+  показывает доступные для записи параметры и запоминает выбор, bypass и
+  состояние плагина между запусками.
 - Пресеты, сохранение настроек между запусками.
 - Визуализатор 5 стилей: сегменты, полосы, LED-точки, FFT-спектр (1024 точки,
   48 полос) и волна с перемоткой. Первые четыре стиля переключаются кликом,
@@ -740,6 +749,7 @@ CedarPlayer/
     ├── DSPControls.swift         панель управления DSP
     ├── SpectrumAnalyzer.swift    FFT-спектр
     ├── WaveformView.swift        анализ волны, кэш и seek-полоса
+    ├── HostedAudioUnits.swift    выбор и параметры сторонних Audio Unit
     ├── LevelMeter.swift          RMS/пик по каналам
     ├── Library.swift             библиотека, плейлисты, импорт, хранение
     ├── CoverArtService.swift     поиск обложек (iTunes, Deezer)
