@@ -54,6 +54,14 @@ struct MoreMenuButton: View {
         menu.addItem(item(L10n.string("Выравнивать громкость (ReplayGain)"), checked: engine.isReplayGainEnabled) {
             engine.isReplayGainEnabled.toggle()
         })
+        let replayGainModeMenu = NSMenu()
+        replayGainModeMenu.autoenablesItems = false
+        for mode in ReplayGainMode.allCases {
+            replayGainModeMenu.addItem(item(mode.title, checked: engine.replayGainMode == mode) {
+                engine.replayGainMode = mode
+            })
+        }
+        menu.addItem(submenu(L10n.string("Режим ReplayGain"), submenu: replayGainModeMenu))
         menu.addItem(item(L10n.string("Эквалайзер включён"), checked: engine.isEQEnabled) {
             engine.isEQEnabled.toggle()
         })

@@ -11,6 +11,7 @@ struct TagEdit {
     var genre: String = ""
     var year: String = ""
     var composer: String = ""
+    var replayGain: ReplayGainTags? = nil
 }
 
 enum TagWriteError: LocalizedError {
@@ -29,6 +30,33 @@ enum TagWriteError: LocalizedError {
 
 /// Rewrites FLAC (Vorbis comments) and MP3 (ID3v2.4) tags without touching audio data.
 enum TagWriter {
+
+    /// FLAC Vorbis comments and MP3 ID3v2 are the formats the player can
+    /// safely rewrite in place.
+    static func supportsWriting(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        guard ext == "flac" || ext == "mp3",
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let head = handle.readData(ofLength: 4)
+        if ext == "flac" { return head.count == 4 && head.prefix(4) == Data("fLaC".utf8) }
+        return head.count >= 3 && head.prefix(3) == Data("ID3".utf8)
+    }
+
+    /// Updates only ReplayGain fields, preserving every other tag.
+    static func writeReplayGain(_ values: ReplayGainTags, to url: URL) throws {
+        let tags = TagReader.read(url: url)
+        var edit = TagEdit(title: tags.title ?? "",
+                           artist: tags.artist ?? "",
+                           album: tags.album ?? "",
+                           albumArtist: tags.albumArtist ?? "",
+                           trackNumber: tags.trackNumber ?? 0,
+                           genre: tags.genre ?? "",
+                           year: tags.year ?? "",
+                           composer: tags.composer ?? "")
+        edit.replayGain = tags.replayGainTags.merging(values)
+        try write(edit, to: url)
+    }
 
     /// Embeds artwork into the file while preserving existing tags and audio data.
     static func embedArtwork(_ image: Data, in url: URL) throws {
@@ -148,6 +176,11 @@ enum TagWriter {
         return entries
     }
 
+    private static let replayGainKeys: Set<String> = [
+        "REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK",
+        "REPLAYGAIN_ALBUM_GAIN", "REPLAYGAIN_ALBUM_PEAK"
+    ]
+
     private static func update(_ entries: [(String, String)], with edit: TagEdit) -> [(String, String)] {
         let managed: Set<String> = ["TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "ALBUM ARTIST",
                                     "TRACKNUMBER", "GENRE", "DATE", "YEAR", "COMPOSER"]
@@ -163,6 +196,12 @@ enum TagWriter {
             ("COMPOSER", edit.composer)
         ]
         result.append(contentsOf: additions.filter { !$0.1.isEmpty })
+
+        if let replayGain = edit.replayGain {
+            let merged = ReplayGainTags(entries: entries).merging(replayGain)
+            result.removeAll { replayGainKeys.contains($0.0) }
+            result.append(contentsOf: merged.entries)
+        }
         return result
     }
 
@@ -193,9 +232,12 @@ enum TagWriter {
 
         handle.seek(toFileOffset: 10)
         let payload = handle.readData(ofLength: size)
-        let existingArtwork = findAPIC(in: payload, major: major)
+        let existingArtwork = findAPIC(in: payload, major: major, flags: flags)
 
         var frames = Data()
+        frames.append(preservedFrames(from: payload, major: major, flags: flags,
+                                      droppingReplayGain: edit.replayGain != nil))
+
         func appendText(_ id: String, _ value: String) {
             guard !value.isEmpty else { return }
             var body = Data([0x03])                    // UTF-8
@@ -214,6 +256,15 @@ enum TagWriter {
             appendFrame("APIC", body: buildAPIC(overrideArtwork), to: &frames)
         } else if let existingArtwork {
             appendFrame("APIC", body: existingArtwork, to: &frames)
+        }
+        if let replayGain = edit.replayGain {
+            for (description, value) in replayGain.entries {
+                var body = Data([0x03])                // UTF-8
+                body.append(description.data(using: .utf8) ?? Data())
+                body.append(0)
+                body.append(value.data(using: .utf8) ?? Data())
+                appendFrame("TXXX", body: body, to: &frames)
+            }
         }
         frames.append(Data(count: 2048))                // reserve for future edits
 
@@ -236,10 +287,62 @@ enum TagWriter {
         output.append(body)
     }
 
+    /// Offset of the first frame, skipping an extended header.
+    private static func framesOffset(in payload: Data, major: Int, flags: UInt8) -> Int {
+        guard flags & 0x40 != 0, payload.count >= 4 else { return 0 }
+        if major == 4 {
+            let extended = syncSafe(payload.subdata(in: 0..<4))
+            return extended >= 6 && extended <= payload.count ? extended : 0
+        }
+        if major == 3 {
+            let extended = Int(payload[0]) << 24 | Int(payload[1]) << 16
+                | Int(payload[2]) << 8 | Int(payload[3])
+            let total = 4 + extended
+            return extended >= 6 && total <= payload.count ? total : 0
+        }
+        return 0
+    }
+
+    /// Copies frames the player does not manage, so unrelated tags survive.
+    private static func preservedFrames(from payload: Data, major: Int, flags: UInt8,
+                                        droppingReplayGain: Bool) -> Data {
+        guard major >= 3 else { return Data() }
+        let managed: Set<String> = ["TIT2", "TPE1", "TALB", "TPE2", "TRCK",
+                                    "TCON", "TDRC", "TYER", "TCOM", "APIC"]
+        var output = Data()
+        var offset = framesOffset(in: payload, major: major, flags: flags)
+        while offset + 10 <= payload.count {
+            let idData = payload.subdata(in: offset..<offset + 4)
+            guard let id = String(data: idData, encoding: .isoLatin1), id.first != "\0" else { break }
+            let sizeField = payload.subdata(in: offset + 4..<offset + 8)
+            let size = major >= 4 ? syncSafe(sizeField)
+                                  : Int(sizeField[0]) << 24 | Int(sizeField[1]) << 16
+                                    | Int(sizeField[2]) << 8 | Int(sizeField[3])
+            guard size > 0, offset + 10 + size <= payload.count else { break }
+            let body = payload.subdata(in: offset + 10..<offset + 10 + size)
+            let frameFlags = payload.subdata(in: offset + 8..<offset + 10)
+            let isManaged = managed.contains(id)
+            let isReplayGain = id == "TXXX" && isReplayGainFrame(body)
+            // Compressed, encrypted or grouped frames cannot be copied
+            // without their format flags; skip them instead of corrupting.
+            let hasFormatFlags = frameFlags.count == 2 && frameFlags[1] != 0
+            if !isManaged && !hasFormatFlags && !(droppingReplayGain && isReplayGain) {
+                appendFrame(id, body: body, to: &output)
+            }
+            offset += 10 + size
+        }
+        return output
+    }
+
+    private static func isReplayGainFrame(_ body: Data) -> Bool {
+        guard let (description, _) = TagReader.decodeUserTextFrame(body) else { return false }
+        return description.uppercased().hasPrefix("REPLAYGAIN_")
+    }
+
     /// Returns the APIC frame body as is, so artwork is not lost on save.
-    private static func findAPIC(in payload: Data, major: Int) -> Data? {
+    private static func findAPIC(in payload: Data, major: Int, flags: UInt8) -> Data? {
         guard major != 2 else { return nil }
-        var offset = 0
+        var offset = framesOffset(in: payload, major: major, flags: flags)
         while offset + 10 <= payload.count {
             let idData = payload.subdata(in: offset..<offset + 4)
             guard let id = String(data: idData, encoding: .isoLatin1), id.first != "\0" else { break }

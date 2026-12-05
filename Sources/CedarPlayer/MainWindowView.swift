@@ -11,6 +11,7 @@ struct MainWindowView: View {
     @AppStorage("resumeLastTrack") private var resumeLastTrack = true
     @State private var window: NSWindow?
     @State private var editingTrack: Track?
+    @State private var replayGainRequest: ReplayGainRequest?
     @State private var playlistHeight: CGFloat?
     @ObservedObject private var updates = UpdateChecker.shared
 
@@ -57,6 +58,10 @@ struct MainWindowView: View {
         .onReceive(NotificationCenter.default.publisher(for: .editTags)) { _ in
             editingTrack = player?.currentTrack
         }
+        .onReceive(NotificationCenter.default.publisher(for: .scanReplayGain)) { _ in
+            guard !showPlaylist, !library.visibleTracks.isEmpty else { return }
+            replayGainRequest = ReplayGainRequest(tracks: library.visibleTracks)
+        }
         .task { await updates.checkAtLaunch() }
         .alert(item: $updates.available) { update in
             Alert(title: Text(L10n.format("Доступна версия %@", update.version)),
@@ -71,6 +76,13 @@ struct MainWindowView: View {
         .sheet(item: $editingTrack) { track in
             if let player {
                 TagEditorSheet(track: track)
+                    .environmentObject(library)
+                    .environmentObject(player)
+            }
+        }
+        .sheet(item: $replayGainRequest) { request in
+            if let player {
+                ReplayGainSheet(tracks: request.tracks)
                     .environmentObject(library)
                     .environmentObject(player)
             }

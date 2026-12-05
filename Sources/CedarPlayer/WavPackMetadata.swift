@@ -43,6 +43,12 @@ enum WavPackMetadata {
         if let value = text(handle, keys: ["replaygain_track_peak"]) {
             tags.replayGainPeak = ReplayGain.parsePeak(value)
         }
+        if let value = text(handle, keys: ["replaygain_album_gain"]) {
+            tags.replayGainAlbumDB = ReplayGain.parseGain(value)
+        }
+        if let value = text(handle, keys: ["replaygain_album_peak"]) {
+            tags.replayGainAlbumPeak = ReplayGain.parsePeak(value)
+        }
         return tags
     }
 

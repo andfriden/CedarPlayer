@@ -673,6 +673,35 @@ final class Library: ObservableObject {
         return tracks[index]
     }
 
+    /// Updates ReplayGain values after a scan. Nil album fields keep the
+    /// values already stored in the library.
+    @discardableResult
+    func applyReplayGain(_ values: [UUID: ReplayGainTags]) -> Int {
+        var updated = 0
+        var changed = tracks
+        for index in changed.indices {
+            guard let value = values[changed[index].id] else { continue }
+            if let gain = value.trackGainDB {
+                changed[index].replayGainDB = gain
+            }
+            if let peak = value.trackPeak {
+                changed[index].replayGainPeak = peak
+            }
+            if let gain = value.albumGainDB {
+                changed[index].replayGainAlbumDB = gain
+            }
+            if let peak = value.albumPeak {
+                changed[index].replayGainAlbumPeak = peak
+            }
+            updated += 1
+        }
+        if updated > 0 {
+            tracks = changed
+            statusMessage = L10n.format("ReplayGain обновлён: %ld треков", updated)
+        }
+        return updated
+    }
+
     /// Track rating 0…5.
     func setRating(_ rating: Int, for ids: Set<UUID>) {
         let clamped = min(max(rating, 0), 5)

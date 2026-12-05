@@ -14,10 +14,19 @@ struct AudioTags {
     var artwork: Data?
     var replayGainDB: Double?
     var replayGainPeak: Double?
+    var replayGainAlbumDB: Double?
+    var replayGainAlbumPeak: Double?
     var sampleRate: Double?
     var bitDepth: Int?
     var channels: Int?
     var duration: TimeInterval?
+
+    var replayGainTags: ReplayGainTags {
+        ReplayGainTags(trackGainDB: replayGainDB,
+                       trackPeak: replayGainPeak,
+                       albumGainDB: replayGainAlbumDB,
+                       albumPeak: replayGainAlbumPeak)
+    }
 }
 
 /// Reads FLAC (Vorbis comments + PICTURE), ID3v2/v1, APE, RIFF INFO
@@ -134,9 +143,9 @@ enum TagReader {
             case "DATE", "YEAR": tags.year = value
             case "COMPOSER": tags.composer = value
             case "REPLAYGAIN_TRACK_GAIN": tags.replayGainDB = ReplayGain.parseGain(value)
-            case "REPLAYGAIN_ALBUM_GAIN":
-                if tags.replayGainDB == nil { tags.replayGainDB = ReplayGain.parseGain(value) }
+            case "REPLAYGAIN_ALBUM_GAIN": tags.replayGainAlbumDB = ReplayGain.parseGain(value)
             case "REPLAYGAIN_TRACK_PEAK": tags.replayGainPeak = ReplayGain.parsePeak(value)
+            case "REPLAYGAIN_ALBUM_PEAK": tags.replayGainAlbumPeak = ReplayGain.parsePeak(value)
         case "METADATA_BLOCK_PICTURE":
             if let data = Data(base64Encoded: value), let picture = parsePicture(data) {
                 tags.artwork = picture
@@ -233,13 +242,17 @@ enum TagReader {
             case "APIC": tags.artwork = decodeAPIC(frame)
             case "TXXX":
                 if let (description, value) = decodeUserTextFrame(frame) {
-                    let key = description.uppercased()
-                    if key.contains("REPLAYGAIN_TRACK_GAIN") {
+                    switch description.uppercased() {
+                    case "REPLAYGAIN_TRACK_GAIN":
                         tags.replayGainDB = ReplayGain.parseGain(value)
-                    } else if key.contains("REPLAYGAIN_ALBUM_GAIN"), tags.replayGainDB == nil {
-                        tags.replayGainDB = ReplayGain.parseGain(value)
-                    } else if key.contains("REPLAYGAIN_TRACK_PEAK") {
+                    case "REPLAYGAIN_ALBUM_GAIN":
+                        tags.replayGainAlbumDB = ReplayGain.parseGain(value)
+                    case "REPLAYGAIN_TRACK_PEAK":
                         tags.replayGainPeak = ReplayGain.parsePeak(value)
+                    case "REPLAYGAIN_ALBUM_PEAK":
+                        tags.replayGainAlbumPeak = ReplayGain.parsePeak(value)
+                    default:
+                        break
                     }
                 }
             default: break
@@ -468,7 +481,7 @@ enum TagReader {
         return decodeString(Data(frame.dropFirst()), encoding: encoding)
     }
 
-    private static func decodeUserTextFrame(_ frame: Data) -> (String, String)? {
+    static func decodeUserTextFrame(_ frame: Data) -> (String, String)? {
         guard let encoding = frame.first else { return nil }
         let body = Data(frame.dropFirst())
         let separator: [UInt8] = (encoding == 1 || encoding == 2) ? [0, 0] : [0]

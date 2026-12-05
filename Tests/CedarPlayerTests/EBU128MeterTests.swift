@@ -1,0 +1,100 @@
+import XCTest
+import AVFoundation
+@testable import CedarPlayer
+
+final class EBU128MeterTests: XCTestCase {
+    private let sampleRate = 48_000.0
+
+    private func makeBuffer(amplitude: Float,
+                            frequency: Double = 1_000,
+                            seconds: Double = 4,
+                            channels: AVAudioChannelCount = 2) throws -> AVAudioPCMBuffer {
+        let layoutTag: AudioChannelLayoutTag
+        switch channels {
+        case 1: layoutTag = kAudioChannelLayoutTag_Mono
+        case 2: layoutTag = kAudioChannelLayoutTag_Stereo
+        case 6: layoutTag = kAudioChannelLayoutTag_MPEG_5_1_A
+        default: layoutTag = kAudioChannelLayoutTag_DiscreteInOrder | UInt32(channels)
+        }
+        let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: layoutTag))
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32,
+                                                 sampleRate: sampleRate,
+                                                 interleaved: false,
+                                                 channelLayout: layout))
+        let frames = AVAudioFrameCount(sampleRate * seconds)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format,
+                                                    frameCapacity: frames))
+        buffer.frameLength = frames
+        let data = try XCTUnwrap(buffer.floatChannelData)
+        let omega = 2 * Double.pi * frequency / sampleRate
+        for frame in 0..<Int(frames) {
+            let value = Float(sin(omega * Double(frame))) * amplitude
+            for channel in 0..<Int(channels) {
+                data[channel][frame] = value
+            }
+        }
+        return buffer
+    }
+
+    private func measure(amplitude: Float,
+                         frequency: Double = 1_000,
+                         seconds: Double = 4,
+                         channels: AVAudioChannelCount = 2) throws -> EBU128Measurement {
+        let buffer = try makeBuffer(amplitude: amplitude,
+                                    frequency: frequency,
+                                    seconds: seconds,
+                                    channels: channels)
+        let meter = EBU128Meter(sampleRate: sampleRate,
+                                channelCount: Int(channels),
+                                weights: EBU128Meter.defaultWeights(Int(channels)))
+        meter.process(buffer)
+        return meter.measurement()
+    }
+
+    func testSineLoudnessAndPeak() throws {
+        let measurement = try measure(amplitude: 0.1)
+        let loudness = try XCTUnwrap(measurement.integratedLoudness)
+        // Two coherent channels add 3 dB; a -20 dBFS peak sine measures
+        // around -20.7 LUFS with the K-weighting filter.
+        XCTAssertEqual(loudness, -20.7, accuracy: 0.9)
+        XCTAssertEqual(measurement.samplePeak, 0.1, accuracy: 0.0001)
+        XCTAssertFalse(measurement.blockEnergies.isEmpty)
+    }
+
+    func testSixDecibelLevelDifference() throws {
+        let loud = try XCTUnwrap(try measure(amplitude: 0.2).integratedLoudness)
+        let quiet = try XCTUnwrap(try measure(amplitude: 0.1).integratedLoudness)
+        XCTAssertEqual(loud - quiet, 6.0206, accuracy: 0.08)
+    }
+
+    func testSilenceHasNoLoudnessButKeepsZeroPeak() throws {
+        let measurement = try measure(amplitude: 0)
+        XCTAssertNil(measurement.integratedLoudness)
+        XCTAssertEqual(measurement.samplePeak, 0, accuracy: 0.0001)
+    }
+
+    func testMonoAndMultichannelRun() throws {
+        let mono = try XCTUnwrap(try measure(amplitude: 0.1, channels: 1).integratedLoudness)
+        let stereo = try XCTUnwrap(try measure(amplitude: 0.1, channels: 2).integratedLoudness)
+        XCTAssertEqual(stereo - mono, 3.0103, accuracy: 0.1)
+
+        let surround = try measure(amplitude: 0.1, channels: 6)
+        XCTAssertNotNil(surround.integratedLoudness)
+        XCTAssertGreaterThan(surround.samplePeak, 0)
+    }
+
+    func testAlbumMeasurementCombinesBlocks() throws {
+        let first = try measure(amplitude: 0.1)
+        let second = try measure(amplitude: 0.1)
+        let combined = EBU128Meter.integratedLoudness(
+            from: first.blockEnergies + second.blockEnergies
+        )
+        let single = try XCTUnwrap(first.integratedLoudness)
+        XCTAssertEqual(try XCTUnwrap(combined), single, accuracy: 0.05)
+    }
+
+    func testVeryShortFileHasNoBlock() throws {
+        let measurement = try measure(amplitude: 0.1, seconds: 0.2)
+        XCTAssertNil(measurement.integratedLoudness)
+    }
+}

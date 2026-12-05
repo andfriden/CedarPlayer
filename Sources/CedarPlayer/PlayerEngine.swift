@@ -92,8 +92,13 @@ final class PlayerEngine: ObservableObject {
             replayGainNode.globalGain = 0
             return
         }
-        replayGainNode.globalGain = Float(ReplayGain.effectiveDB(trackGainDB: track.replayGainDB,
-                                                                peak: track.replayGainPeak))
+        replayGainNode.globalGain = Float(
+            ReplayGain.effectiveDB(trackGainDB: track.replayGainDB,
+                                   trackPeak: track.replayGainPeak,
+                                   albumGainDB: track.replayGainAlbumDB,
+                                   albumPeak: track.replayGainAlbumPeak,
+                                   mode: replayGainMode)
+        )
     }
 
     @Published private(set) var position: TimeInterval = 0
@@ -142,6 +147,12 @@ final class PlayerEngine: ObservableObject {
     @Published var isReplayGainEnabled = false {
         didSet {
             UserDefaults.standard.set(isReplayGainEnabled, forKey: "replayGainEnabled")
+            applyReplayGain()
+        }
+    }
+    @Published var replayGainMode: ReplayGainMode = .track {
+        didSet {
+            UserDefaults.standard.set(replayGainMode.rawValue, forKey: "replayGainMode")
             applyReplayGain()
         }
     }
@@ -210,6 +221,10 @@ final class PlayerEngine: ObservableObject {
     init() {
         activeNode = player
         isReplayGainEnabled = UserDefaults.standard.bool(forKey: "replayGainEnabled")
+        if let raw = UserDefaults.standard.string(forKey: "replayGainMode"),
+           let mode = ReplayGainMode(rawValue: raw) {
+            replayGainMode = mode
+        }
         crossfadeSeconds = UserDefaults.standard.object(forKey: "crossfadeSeconds") as? Double ?? 0
         transitionFadeSeconds = UserDefaults.standard.object(forKey: "transitionFadeSeconds") as? Double ?? 1.0
         loadEQSettings()

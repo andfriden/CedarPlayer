@@ -961,6 +961,9 @@ struct CedarPlayerApp: App {
                 }
                 .keyboardShortcut("t", modifiers: .command)
                 .disabled(!menu.hasCurrentTrack)
+                Button(L10n.string("Сканировать ReplayGain…")) {
+                    NotificationCenter.default.post(name: .scanReplayGain, object: nil)
+                }
                 Divider()
                 Button(L10n.string("Перемотка назад")) {
                     engine.seek(to: max(0, engine.position - 5))

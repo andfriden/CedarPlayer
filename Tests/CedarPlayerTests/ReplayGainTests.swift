@@ -19,6 +19,27 @@ final class ReplayGainMathTests: XCTestCase {
         XCTAssertEqual(ReplayGain.effectiveDB(trackGainDB: 6, peak: 0.9), 20 * log10(1 / 0.9), accuracy: 0.001)
     }
 
+    func testAlbumModeUsesAlbumValuesAndFallsBackToTrack() {
+        XCTAssertEqual(ReplayGain.effectiveDB(trackGainDB: -1, trackPeak: 0.9,
+                                              albumGainDB: -3, albumPeak: 0.9,
+                                              mode: .track),
+                       -1, accuracy: 0.001)
+        XCTAssertEqual(ReplayGain.effectiveDB(trackGainDB: -1, trackPeak: 0.9,
+                                              albumGainDB: -3, albumPeak: 0.9,
+                                              mode: .album),
+                       -3, accuracy: 0.001)
+        // Album peak limits the album boost.
+        XCTAssertEqual(ReplayGain.effectiveDB(trackGainDB: -1, trackPeak: 0.9,
+                                              albumGainDB: 3, albumPeak: 0.8,
+                                              mode: .album),
+                       20 * log10(1 / 0.8), accuracy: 0.001)
+        // No album tags: fall back to the track values.
+        XCTAssertEqual(ReplayGain.effectiveDB(trackGainDB: -1, trackPeak: 0.9,
+                                              albumGainDB: nil, albumPeak: nil,
+                                              mode: .album),
+                       -1, accuracy: 0.001)
+    }
+
     func testFactor() {
         XCTAssertEqual(Double(ReplayGain.factor(trackGainDB: nil, peak: nil)), 1, accuracy: 0.0001)
         XCTAssertEqual(Double(ReplayGain.factor(trackGainDB: -6.02, peak: nil)), 0.5, accuracy: 0.005)

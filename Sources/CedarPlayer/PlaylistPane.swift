@@ -17,6 +17,7 @@ struct PlaylistPane: View {
     @State private var selection: Set<UUID> = []
     @State private var lastSelectedIndex: Int?
     @State private var batchTagRequest: BatchTagRequest?
+    @State private var replayGainRequest: ReplayGainRequest?
     @State private var isDropping = false
     @State private var hoveredTrackID: UUID?
     @State private var coverTrack: Track?
@@ -122,6 +123,11 @@ struct PlaylistPane: View {
                 .environmentObject(library)
                 .environmentObject(engine)
         }
+        .sheet(item: $replayGainRequest) { request in
+            ReplayGainSheet(tracks: request.tracks)
+                .environmentObject(library)
+                .environmentObject(engine)
+        }
         .onDrop(of: [.fileURL], isTargeted: $isDropping) { providers in
             loadDroppedURLs(providers) { urls in
                 guard !urls.isEmpty else { return }
@@ -147,6 +153,9 @@ struct PlaylistPane: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .deleteSelectedTracks)) { _ in
             deleteSelection()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .scanReplayGain)) { _ in
+            beginReplayGainScan()
         }
     }
 
@@ -583,6 +592,9 @@ struct PlaylistPane: View {
                     }
                 }
             }
+            Button(L10n.string("Сканировать ReplayGain…")) {
+                beginReplayGainScan(for: track)
+            }
             Button(L10n.string("Найти обложку в базе…")) { coverTrack = track }
             Button(L10n.string("Показать в Finder")) {
                 NSWorkspace.shared.activateFileViewerSelecting([track.url])
@@ -625,6 +637,21 @@ struct PlaylistPane: View {
         let rating = track.rating == value ? 0 : value
         let ids = selection.contains(track.id) ? selection : [track.id]
         library.setRating(rating, for: ids)
+    }
+
+    private func beginReplayGainScan(for track: Track? = nil) {
+        let selected: [Track]
+        if let track, selection.count > 1, selection.contains(track.id) {
+            selected = tracks.filter { selection.contains($0.id) }
+        } else if let track {
+            selected = [track]
+        } else if !selection.isEmpty {
+            selected = tracks.filter { selection.contains($0.id) }
+        } else {
+            selected = tracks
+        }
+        guard !selected.isEmpty else { return }
+        replayGainRequest = ReplayGainRequest(tracks: selected)
     }
 
     private func selectAllTracks() {
@@ -839,6 +866,7 @@ struct PlaylistPane: View {
 extension Notification.Name {
     static let selectAllTracks = Notification.Name("cedar.selectAllTracks")
     static let deleteSelectedTracks = Notification.Name("cedar.deleteSelectedTracks")
+    static let scanReplayGain = Notification.Name("cedar.scanReplayGain")
 }
 
 /// Keeps keyboard focus on the list without the blue system focus ring.

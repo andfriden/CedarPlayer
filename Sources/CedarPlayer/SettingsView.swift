@@ -104,7 +104,15 @@ struct SettingsView: View {
                     Text("6 с").tag(6.0)
                 }
                 Toggle("Выравнивать громкость (ReplayGain)", isOn: $engine.isReplayGainEnabled)
-                Text("Громкость подстраивается по тегам REPLAYGAIN_TRACK_GAIN и пику трека; буст ограничен +6 дБ.")
+                Picker("Режим ReplayGain", selection: $engine.replayGainMode) {
+                    ForEach(ReplayGainMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .disabled(!engine.isReplayGainEnabled)
+                Text(engine.replayGainMode == .album
+                     ? "Используется REPLAYGAIN_ALBUM_GAIN и пик альбома; если альбомных тегов нет — трековые значения."
+                     : "Используется REPLAYGAIN_TRACK_GAIN и пик трека; буст ограничен +6 дБ.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -25,6 +25,8 @@ struct Track: Identifiable, Hashable, Codable {
     var artworkID: String?
     var replayGainDB: Double?
     var replayGainPeak: Double?
+    var replayGainAlbumDB: Double?
+    var replayGainAlbumPeak: Double?
     var cueStart: TimeInterval?
     var cueEnd: TimeInterval?
     /// File was missing on the last check; not written to JSON.
@@ -53,6 +55,8 @@ struct Track: Identifiable, Hashable, Codable {
         self.artworkID = nil
         self.replayGainDB = nil
         self.replayGainPeak = nil
+        self.replayGainAlbumDB = nil
+        self.replayGainAlbumPeak = nil
         self.cueStart = nil
         self.cueEnd = nil
     }
@@ -257,8 +261,10 @@ enum MetadataReader {
         if let year = tags.year, !year.isEmpty { track.year = year }
         if let composer = tags.composer, !composer.isEmpty { track.composer = composer }
         if let disc = tags.discNumber { track.discNumber = disc }
-        track.replayGainDB = tags.replayGainDB
-        track.replayGainPeak = tags.replayGainPeak
+        track.replayGainDB = tags.replayGainDB ?? tags.replayGainAlbumDB
+        track.replayGainPeak = tags.replayGainPeak ?? tags.replayGainAlbumPeak
+        track.replayGainAlbumDB = tags.replayGainAlbumDB
+        track.replayGainAlbumPeak = tags.replayGainAlbumPeak
 
         // 2. AVFoundation for what our parsers could not read (m4a/aac and others).
         let asset = AVURLAsset(url: url)
@@ -331,7 +337,8 @@ extension Track {
         case id, url, title, artist, album, albumArtist, trackNumber
         case genre, year, composer, discNumber, rating
         case duration, sampleRate, bitDepth, channels, bitrate
-        case addedAt, artwork, artworkID, replayGainDB, replayGainPeak, cueStart, cueEnd
+        case addedAt, artwork, artworkID, replayGainDB, replayGainPeak
+        case replayGainAlbumDB, replayGainAlbumPeak, cueStart, cueEnd
     }
 
     init(from decoder: Decoder) throws {
@@ -356,6 +363,8 @@ extension Track {
         addedAt = try container.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
         replayGainDB = try container.decodeIfPresent(Double.self, forKey: .replayGainDB)
         replayGainPeak = try container.decodeIfPresent(Double.self, forKey: .replayGainPeak)
+        replayGainAlbumDB = try container.decodeIfPresent(Double.self, forKey: .replayGainAlbumDB)
+        replayGainAlbumPeak = try container.decodeIfPresent(Double.self, forKey: .replayGainAlbumPeak)
         cueStart = try container.decodeIfPresent(TimeInterval.self, forKey: .cueStart)
         cueEnd = try container.decodeIfPresent(TimeInterval.self, forKey: .cueEnd)
         artworkID = try container.decodeIfPresent(String.self, forKey: .artworkID)
@@ -394,6 +403,8 @@ extension Track {
         try container.encode(addedAt, forKey: .addedAt)
         try container.encodeIfPresent(replayGainDB, forKey: .replayGainDB)
         try container.encodeIfPresent(replayGainPeak, forKey: .replayGainPeak)
+        try container.encodeIfPresent(replayGainAlbumDB, forKey: .replayGainAlbumDB)
+        try container.encodeIfPresent(replayGainAlbumPeak, forKey: .replayGainAlbumPeak)
         try container.encodeIfPresent(cueStart, forKey: .cueStart)
         try container.encodeIfPresent(cueEnd, forKey: .cueEnd)
 
