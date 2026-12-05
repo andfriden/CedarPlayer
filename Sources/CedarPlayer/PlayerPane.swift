@@ -102,7 +102,9 @@ struct PlayerPane: View {
                             .strokeBorder(Color.white.opacity(0.05), lineWidth: 0.8)
                     }
                     .padding(.top, 6)
-                    .onTapGesture { cycleMeterStyle() }
+                    .onTapGesture {
+                        if currentStyle != .waveform { cycleMeterStyle() }
+                    }
                     .help(L10n.format("Визуализатор: %@", currentStyle.title))
 
                 rating
@@ -221,6 +223,13 @@ struct PlayerPane: View {
             CyberSpectrum(bands: engine.spectrum,
                           peaks: engine.spectrumPeaks,
                           isPlaying: engine.isPlaying)
+        } else if currentStyle == .waveform {
+            WaveformStrip(track: engine.currentTrack,
+                          progress: progressFraction,
+                          isPlaying: engine.isPlaying) { fraction in
+                guard engine.duration > 0 else { return }
+                engine.seek(to: fraction * engine.duration)
+            }
         } else {
             LevelMeterStrip(style: currentStyle,
                             levelLeft: engine.levelL,

@@ -99,9 +99,9 @@ resources are not used.
   an `AUAudioUnit`, without resampling; 12 bands from 60 Hz to 16 kHz, Q 0.5–7,
   preamp ±15 dB, treble, stereo width, filters and reverb.
 - Presets and settings persisted between launches.
-- Visualizer with 4 styles: segments, bars, LED dots and FFT spectrum (1024
-  points, 48 bands) with peaks and a gradient; clicking the visualizer changes
-  the style.
+- Visualizer with 5 styles: segments, bars, LED dots, FFT spectrum (1024
+  points, 48 bands) and a seekable waveform. The first four styles change on
+  click; the waveform is a click/drag seek surface with playback progress.
 - Separate analog VU meter window: two calibrated L/R meters, 0 VU = −12 dBFS,
   scale −20…+3 VU, 300 ms ballistics (single-pole smoothing of raw RMS), a red
   zone from 0 VU and an LED that lights together with the needle in that zone
@@ -227,8 +227,8 @@ Repeat, speed, meter style and service windows live in the “More” menu on th
 ### Tests and CI
 
 ```bash
-swift test        # XCTest: albums, CUE, ReplayGain (EBU R128 and tags), artwork cache,
-                  # playlist import, FLAC/MP3 tags, ID3v1, APE, RIFF INFO, radio and UI
+swift test        # XCTest: albums, CUE, ReplayGain (EBU R128 and tags), waveform,
+                  # artwork cache, playlist import, tags, radio and UI
 ```
 
 CI (`.github/workflows/ci.yml`) on `macos-latest`: release build, tests,
@@ -341,6 +341,7 @@ CedarPlayer/
     ├── MoreMenuButton.swift      AppKit “More” menu
     ├── ContentView.swift         “Library” window
     ├── MeterViews.swift          visualizer styles and VU meter
+    ├── WaveformView.swift        waveform analyzer, cache and seek strip
     ├── EqualizerView.swift       equalizer
     ├── PlayerWindowView.swift    lyrics, mini player
     ├── ArtworkWindowView.swift   artwork window
@@ -505,8 +506,9 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
 - Свой DSP: каскад peaking-biquad на канал через `vDSP_biquadm` в `AUAudioUnit`,
   без ресемплинга.
 - Пресеты, сохранение настроек между запусками.
-- Визуализатор 4 стилей: сегменты, полосы, LED-точки, FFT-спектр (1024 точки,
-  48 полос) с пиками и градиентом; клик по визуализатору меняет стиль.
+- Визуализатор 5 стилей: сегменты, полосы, LED-точки, FFT-спектр (1024 точки,
+  48 полос) и волна с перемоткой. Первые четыре стиля переключаются кликом,
+  волна работает как поверхность seek с отображением прогресса.
 - Отдельное окно аналогового VU-метра: два калиброванных прибора L/R,
   0 VU = −12 dBFS, шкала −20…+3 VU, баллистика 300 мс (одно-полюсное сглаживание
   сырого RMS), красная зона от 0 VU и LED, загорающийся вместе со стрелкой в этой
@@ -633,8 +635,8 @@ Scripts/package-release.sh 1.4.0   # сборка, dist/CedarPlayer-1.4.0.dmg/.z
 ### Тесты и CI
 
 ```bash
-swift test        # XCTest: альбомы, CUE, ReplayGain (EBU R128 и теги), кэш обложек,
-                  # импорт в плейлист, теги FLAC/MP3, ID3v1, APE, RIFF INFO, радио и UI
+swift test        # XCTest: альбомы, CUE, ReplayGain (EBU R128 и теги), волна,
+                  # кэш обложек, импорт в плейлист, теги, радио и UI
 ```
 
 CI (`.github/workflows/ci.yml`) на `macos-latest`: release-сборка, тесты,
@@ -735,6 +737,7 @@ CedarPlayer/
     ├── DSPState.swift            модель настроек DSP
     ├── DSPControls.swift         панель управления DSP
     ├── SpectrumAnalyzer.swift    FFT-спектр
+    ├── WaveformView.swift        анализ волны, кэш и seek-полоса
     ├── LevelMeter.swift          RMS/пик по каналам
     ├── Library.swift             библиотека, плейлисты, импорт, хранение
     ├── CoverArtService.swift     поиск обложек (iTunes, Deezer)
