@@ -945,6 +945,17 @@ struct CedarPlayerApp: App {
                 Button(L10n.string("Отменить удаление")) { library.undoRemove() }
                     .keyboardShortcut("z", modifiers: [.option, .command])
                     .disabled(!menu.canUndoRemove)
+                Button(L10n.string("Выбрать все треки")) {
+                    if let textView = NSApp.keyWindow?.firstResponder as? NSTextView {
+                        textView.selectAll(nil)
+                    } else {
+                        NotificationCenter.default.post(name: .selectAllTracks, object: nil)
+                    }
+                }
+                .keyboardShortcut("a", modifiers: .command)
+                Button(L10n.string("Удалить выбранные")) {
+                    NotificationCenter.default.post(name: .deleteSelectedTracks, object: nil)
+                }
                 Button(L10n.string("Изменить теги…")) {
                     NotificationCenter.default.post(name: .editTags, object: nil)
                 }

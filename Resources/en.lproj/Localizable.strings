@@ -389,3 +389,7 @@
 "Отметьте поля, которые нужно изменить. Названия и номера треков не меняются." = "Check the fields to change. Titles and track numbers stay as they are.";
 "Обновлено: %ld из %ld" = "Updated %ld of %ld";
 "Обновлено: %ld из %ld; ошибок: %ld. %@" = "Updated %ld of %ld; errors: %ld. %@";
+
+"Выбрать все треки" = "Select All Tracks";
+
+"Удалить выбранные" = "Delete Selected";

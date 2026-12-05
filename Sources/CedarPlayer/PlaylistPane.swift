@@ -22,7 +22,9 @@ struct PlaylistPane: View {
     @State private var coverTrack: Track?
     @State private var editingSmart: SmartCollection?
     @State private var keyboardTrackID: UUID?
+    @State private var selectAllMonitor: Any?
     @FocusState private var listFocused: Bool
+    @FocusState private var searchFocused: Bool
     /// For offscreen rendering: ImageRenderer does not show ScrollView content.
     var scrolling = true
 
@@ -82,6 +84,7 @@ struct PlaylistPane: View {
                         moveSelection(direction, proxy: proxy)
                     }
                     .modifier(EnterKeyModifier { playKeyboardSelection() })
+                    .onDeleteCommand { deleteSelection() }
                     .onTapGesture { listFocused = true }
                     .frame(maxHeight: .infinity)
                 }
@@ -94,7 +97,6 @@ struct PlaylistPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .frame(minHeight: 240)
         .background(Theme.Cyber.background)
-        .onAppear { if isShot { search = "" } }
         .task(id: search) {
             if search.isEmpty {
                 appliedSearch = ""
@@ -134,6 +136,17 @@ struct PlaylistPane: View {
                     .padding(4)
                     .allowsHitTesting(false)
             }
+        }
+        .onAppear {
+            if isShot { search = "" }
+            installSelectAllMonitor()
+        }
+        .onDisappear { removeSelectAllMonitor() }
+        .onReceive(NotificationCenter.default.publisher(for: .selectAllTracks)) { _ in
+            selectAllTracks()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .deleteSelectedTracks)) { _ in
+            deleteSelection()
         }
     }
 
@@ -184,6 +197,9 @@ struct PlaylistPane: View {
     private var statusBar: some View {
         HStack(spacing: 8) {
             Text("\(tracks.count) треков | \(totalTimeText)")
+            if !selection.isEmpty {
+                Text("· Выбрано: \(selection.count)")
+            }
             Spacer(minLength: 0)
             Text("Размер: \(totalSizeText)")
         }
@@ -321,6 +337,7 @@ struct PlaylistPane: View {
                 } else {
                     TextField(L10n.string("Поиск"), text: $search)
                         .textFieldStyle(.plain)
+                        .focused($searchFocused)
                         .font(.system(size: 12))
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -507,6 +524,7 @@ struct PlaylistPane: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(index + 1). \(track.displayTitle), \(track.displayArtist), \(track.timeText)")
         .onTapGesture {
+            searchFocused = false
             select(track, index: index)
             listFocused = true
         }
@@ -571,8 +589,14 @@ struct PlaylistPane: View {
             }
             .disabled(track.isMissing)
             Divider()
-            Button(L10n.string("Удалить из библиотеки"), role: .destructive) {
-                library.remove([track.id])
+            if selection.count > 1, selection.contains(track.id) {
+                Button(L10n.format("Удалить выбранные (%ld)", selection.count), role: .destructive) {
+                    deleteSelection()
+                }
+            } else {
+                Button(L10n.string("Удалить из библиотеки"), role: .destructive) {
+                    library.remove([track.id])
+                }
             }
         }
     }
@@ -601,6 +625,37 @@ struct PlaylistPane: View {
         let rating = track.rating == value ? 0 : value
         let ids = selection.contains(track.id) ? selection : [track.id]
         library.setRating(rating, for: ids)
+    }
+
+    private func selectAllTracks() {
+        guard !tracks.isEmpty else { return }
+        selection = Set(tracks.map(\.id))
+        lastSelectedIndex = tracks.indices.last
+        keyboardTrackID = tracks.first?.id
+    }
+
+    private func installSelectAllMonitor() {
+        guard scrolling, selectAllMonitor == nil else { return }
+        selectAllMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            guard NSApp.keyWindow?.identifier?.rawValue.contains("main-AppWindow") == true,
+                  NSApp.keyWindow?.attachedSheet == nil,
+                  !searchFocused,
+                  flags.contains(.command),
+                  !flags.contains(.option),
+                  !flags.contains(.control),
+                  event.charactersIgnoringModifiers?.lowercased() == "a"
+            else { return event }
+            selectAllTracks()
+            return nil
+        }
+    }
+
+    private func removeSelectAllMonitor() {
+        if let selectAllMonitor {
+            NSEvent.removeMonitor(selectAllMonitor)
+        }
+        selectAllMonitor = nil
     }
 
     private func deleteSelection() {
@@ -780,6 +835,11 @@ struct PlaylistPane: View {
     }
 }
 
+
+extension Notification.Name {
+    static let selectAllTracks = Notification.Name("cedar.selectAllTracks")
+    static let deleteSelectedTracks = Notification.Name("cedar.deleteSelectedTracks")
+}
 
 /// Keeps keyboard focus on the list without the blue system focus ring.
 private struct PlaylistFocusRing: ViewModifier {
