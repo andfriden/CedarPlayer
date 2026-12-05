@@ -1,9 +1,9 @@
 # Cedar Player
 
-**English** · [Русский](#russian)
+[🇬🇧 English](#english) · [🇷🇺 Русский](#russian)
 
 <a id="english"></a>
-## English
+## 🇬🇧 English
 
 A compact SwiftUI audio player for macOS: a library with tags and artwork,
 playlists, CUE sheets, a built-in DSP equalizer, a spectrum visualizer, Now Playing
@@ -408,7 +408,7 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
 ---
 
 <a id="russian"></a>
-## Русский
+## 🇷🇺 Русский
 
 Компактный аудиоплеер для macOS на SwiftUI: библиотека с тегами и обложками,
 плейлисты, CUE-образы, свой DSP-эквалайзер, спектральный визуализатор, Now Playing
