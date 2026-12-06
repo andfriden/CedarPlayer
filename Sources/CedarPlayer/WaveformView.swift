@@ -182,18 +182,15 @@ struct WaveformStrip: View {
                 }
 
                 let barWidth = size.width / CGFloat(peaks.count)
-                let playedX = size.width * min(1, max(0, progress))
                 for (index, peak) in peaks.enumerated() {
                     let x = CGFloat(index) * barWidth
                     let height = max(1, CGFloat(pow(max(0, min(1, peak)), 0.55)) * size.height * 0.9)
                     let rect = CGRect(x: x, y: centerY - height / 2,
                                       width: max(0.5, barWidth * 0.72), height: height)
-                    let color: Color = x < playedX
-                        ? Theme.Cyber.accentBright
-                        : Theme.Cyber.tertiaryText.opacity(0.35)
-                    context.fill(Path(rect), with: .color(color))
+                    context.fill(Path(rect), with: .color(Theme.Cyber.accentBright.opacity(0.8)))
                 }
 
+                let playedX = size.width * min(1, max(0, progress))
                 let x = min(max(0, playedX), max(0, size.width - 1))
                 context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)),
                              with: .color(Theme.Cyber.accent))
@@ -201,9 +198,11 @@ struct WaveformStrip: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        seek(to: value.location, width: geometry.size.width)
+                    }
                     .onEnded { value in
-                        guard geometry.size.width > 0 else { return }
-                        onSeek(min(1, max(0, value.location.x / geometry.size.width)))
+                        seek(to: value.location, width: geometry.size.width)
                     }
             )
         }
@@ -218,5 +217,10 @@ struct WaveformStrip: View {
         .accessibilityElement()
         .accessibilityLabel(L10n.string("Волна"))
         .accessibilityValue("\(Int(min(1, max(0, progress)) * 100))%")
+    }
+
+    private func seek(to location: CGPoint, width: CGFloat) {
+        guard width > 0 else { return }
+        onSeek(min(1, max(0, location.x / width)))
     }
 }
