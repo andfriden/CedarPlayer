@@ -8,6 +8,7 @@ struct TagEdit {
     var album: String
     var albumArtist: String
     var trackNumber: Int
+    var discNumber: Int = 0
     var genre: String = ""
     var year: String = ""
     var composer: String = ""
@@ -51,6 +52,7 @@ enum TagWriter {
                            album: tags.album ?? "",
                            albumArtist: tags.albumArtist ?? "",
                            trackNumber: tags.trackNumber ?? 0,
+                           discNumber: tags.discNumber ?? 0,
                            genre: tags.genre ?? "",
                            year: tags.year ?? "",
                            composer: tags.composer ?? "")
@@ -71,6 +73,7 @@ enum TagWriter {
                            album: tags.album ?? "",
                            albumArtist: tags.albumArtist ?? "",
                            trackNumber: tags.trackNumber ?? 0,
+                           discNumber: tags.discNumber ?? 0,
                            genre: tags.genre ?? "",
                            year: tags.year ?? "",
                            composer: tags.composer ?? "")
@@ -183,7 +186,7 @@ enum TagWriter {
 
     private static func update(_ entries: [(String, String)], with edit: TagEdit) -> [(String, String)] {
         let managed: Set<String> = ["TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "ALBUM ARTIST",
-                                    "TRACKNUMBER", "GENRE", "DATE", "YEAR", "COMPOSER"]
+                                    "TRACKNUMBER", "DISCNUMBER", "GENRE", "DATE", "YEAR", "COMPOSER"]
         var result = entries.filter { !managed.contains($0.0) }
         let additions: [(String, String)] = [
             ("TITLE", edit.title),
@@ -191,6 +194,7 @@ enum TagWriter {
             ("ALBUM", edit.album),
             ("ALBUMARTIST", edit.albumArtist),
             ("TRACKNUMBER", edit.trackNumber > 0 ? String(edit.trackNumber) : ""),
+            ("DISCNUMBER", edit.discNumber > 0 ? String(edit.discNumber) : ""),
             ("GENRE", edit.genre),
             ("DATE", edit.year),
             ("COMPOSER", edit.composer)
@@ -249,6 +253,7 @@ enum TagWriter {
         appendText("TALB", edit.album)
         appendText("TPE2", edit.albumArtist)
         if edit.trackNumber > 0 { appendText("TRCK", String(edit.trackNumber)) }
+        if edit.discNumber > 0 { appendText("TPOS", String(edit.discNumber)) }
         appendText("TCON", edit.genre)
         appendText("TDRC", edit.year)
         appendText("TCOM", edit.composer)
@@ -307,7 +312,7 @@ enum TagWriter {
     private static func preservedFrames(from payload: Data, major: Int, flags: UInt8,
                                         droppingReplayGain: Bool) -> Data {
         guard major >= 3 else { return Data() }
-        let managed: Set<String> = ["TIT2", "TPE1", "TALB", "TPE2", "TRCK",
+        let managed: Set<String> = ["TIT2", "TPE1", "TALB", "TPE2", "TRCK", "TPOS",
                                     "TCON", "TDRC", "TYER", "TCOM", "APIC"]
         var output = Data()
         var offset = framesOffset(in: payload, major: major, flags: flags)

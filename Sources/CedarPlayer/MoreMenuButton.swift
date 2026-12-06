@@ -48,6 +48,10 @@ struct MoreMenuButton: View {
         menu.addItem(item(L10n.string("Найти обложку…"), enabled: engine.currentTrack != nil) {
             onFindCover()
         })
+        menu.addItem(item(L10n.string("Найти в MusicBrainz…"), enabled: engine.currentTrack != nil) {
+            NotificationCenter.default.post(name: .lookupMusicBrainz,
+                                            object: engine.currentTrack)
+        })
 
         menu.addItem(.separator())
 

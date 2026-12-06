@@ -71,6 +71,7 @@ struct CedarPlayerApp: App {
                 case "album": edit.album = parts[1]
                 case "albumartist": edit.albumArtist = parts[1]
                 case "track": edit.trackNumber = Int(parts[1]) ?? 0
+                case "disc": edit.discNumber = Int(parts[1]) ?? 0
                 case "genre": edit.genre = parts[1]
                 case "year": edit.year = parts[1]
                 case "composer": edit.composer = parts[1]
@@ -80,7 +81,7 @@ struct CedarPlayerApp: App {
             do {
                 try TagWriter.write(edit, to: url)
                 let tags = TagReader.read(url: url)
-                print("WRITE ok title=\(tags.title ?? "-") artist=\(tags.artist ?? "-") album=\(tags.album ?? "-") albumArtist=\(tags.albumArtist ?? "-") track=\(tags.trackNumber.map(String.init) ?? "-") artwork=\(tags.artwork?.count ?? 0)")
+                print("WRITE ok title=\(tags.title ?? "-") artist=\(tags.artist ?? "-") album=\(tags.album ?? "-") albumArtist=\(tags.albumArtist ?? "-") track=\(tags.trackNumber.map(String.init) ?? "-") disc=\(tags.discNumber.map(String.init) ?? "-") artwork=\(tags.artwork?.count ?? 0)")
                 exit(0)
             } catch {
                 print("WRITE failed: \(error.localizedDescription)")
@@ -964,6 +965,11 @@ struct CedarPlayerApp: App {
                 Button(L10n.string("Сканировать ReplayGain…")) {
                     NotificationCenter.default.post(name: .scanReplayGain, object: nil)
                 }
+                Button(L10n.string("Найти в MusicBrainz…")) {
+                    NotificationCenter.default.post(name: .lookupMusicBrainz,
+                                                    object: engine.currentTrack)
+                }
+                .disabled(!menu.hasCurrentTrack)
                 Divider()
                 Button(L10n.string("Перемотка назад")) {
                     engine.seek(to: max(0, engine.position - 5))

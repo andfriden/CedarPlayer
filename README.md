@@ -62,6 +62,12 @@ resources are not used.
   (FLAC `PICTURE`, MP3 `APIC`).
 - On-disk artwork cache keyed by SHA-256: `library.json` stores only keys, and
   identical images share one file.
+- MusicBrainz lookup: search releases by album and artist, preview the track
+  list, match tracks by number, title or duration, and apply title, artist,
+  album, album artist, year, track/disc numbers and Cover Art Archive artwork
+  to one track or the whole album. FLAC/MP3 tags are written, responses are
+  cached for 7 days and requests are limited to one per second; the service can
+  be disabled in Settings.
 
 **CUE**
 - `.cue` parsing (FILE/TRACK/INDEX/PERFORMER/TITLE): one audio file becomes
@@ -319,6 +325,8 @@ CedarPlayer/
     ├── EBU128Meter.swift         EBU R128 loudness meter
     ├── ReplayGainScanner.swift   track/album scanning and progress
     ├── ReplayGainSheet.swift     ReplayGain scan sheet
+    ├── MusicBrainzService.swift  release lookup, cache and rate limit
+    ├── MusicBrainzSheet.swift    MusicBrainz search and apply sheet
     ├── ArtworkCache.swift        on-disk SHA-256 artwork cache
     ├── AlbumGroup.swift          album grouping
     ├── SmartPlaylist.swift       smart playlist rules
@@ -476,6 +484,12 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
   применить ко всему альбому и встроить в файл (FLAC `PICTURE`, MP3 `APIC`).
 - Кэш обложек на диске по SHA-256: в `library.json` только ключи, одинаковые
   картинки занимают один файл.
+- Поиск в MusicBrainz: релизы по альбому и исполнителю, предпросмотр списка
+  треков, сопоставление по номеру, названию или длительности; можно применить
+  название, исполнителя, альбом, исполнителя альбома, год, номера трека и диска
+  и обложку из Cover Art Archive к одному треку или всему альбому. Теги FLAC/MP3
+  записываются, ответы кэшируются на 7 дней, запросы ограничены одним в секунду;
+  сервис отключается в настройках.
 
 **CUE**
 - Разбор `.cue` (FILE/TRACK/INDEX/PERFORMER/TITLE): один аудиофайл превращается
@@ -733,6 +747,8 @@ CedarPlayer/
     ├── EBU128Meter.swift         измеритель EBU R128
     ├── ReplayGainScanner.swift   сканирование треков и альбомов
     ├── ReplayGainSheet.swift     окно сканирования ReplayGain
+    ├── MusicBrainzService.swift  поиск релизов, кэш и rate limit
+    ├── MusicBrainzSheet.swift    окно поиска и применения MusicBrainz
     ├── ArtworkCache.swift        дисковый кэш обложек по SHA-256
     ├── AlbumGroup.swift          группировка по альбомам
     ├── SmartPlaylist.swift       правила умных подборок

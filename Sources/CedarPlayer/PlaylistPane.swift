@@ -596,6 +596,9 @@ struct PlaylistPane: View {
                 beginReplayGainScan(for: track)
             }
             Button(L10n.string("Найти обложку в базе…")) { coverTrack = track }
+            Button(L10n.string("Найти в MusicBrainz…")) {
+                NotificationCenter.default.post(name: .lookupMusicBrainz, object: track)
+            }
             Button(L10n.string("Показать в Finder")) {
                 NSWorkspace.shared.activateFileViewerSelecting([track.url])
             }

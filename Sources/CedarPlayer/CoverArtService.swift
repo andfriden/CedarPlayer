@@ -53,6 +53,20 @@ actor CoverArtService {
         if results.isEmpty {
             results = (try? await searchDeezer(artist: artist, album: album)) ?? []
         }
+        if results.isEmpty, MusicBrainzService.isEnabled {
+            let query = MusicBrainzService.query(artist: artist, album: album)
+            if let releases = try? await MusicBrainzService.shared.searchReleases(query: query) {
+                for release in releases.prefix(3) {
+                    guard let imageData = await MusicBrainzService.shared.frontCover(releaseID: release.id),
+                          NSImage(data: imageData) != nil else { continue }
+                    results.append(CoverCandidate(imageData: imageData,
+                                                  album: release.title,
+                                                  artist: release.artist,
+                                                  source: "MusicBrainz"))
+                    if results.count >= 6 { break }
+                }
+            }
+        }
         guard !results.isEmpty else { throw CoverArtError.noResults }
         cache[key] = results
         return results

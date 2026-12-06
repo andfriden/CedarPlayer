@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage("showArtistColumn") private var showArtistColumn = true
     @AppStorage("showRatingColumn") private var showRatingColumn = true
     @AppStorage("autoCoverSearch") private var autoCoverSearch = true
+    @AppStorage("musicBrainzEnabled") private var musicBrainzEnabled = true
     @AppStorage("checkForUpdates") private var checkForUpdates = true
     @State private var showDuplicates = false
     @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.system.rawValue
@@ -223,6 +224,10 @@ struct SettingsView: View {
             Section("Библиотека") {
                 Toggle("Искать обложки при импорте", isOn: $autoCoverSearch)
                 Text("Для треков без обложки запрос идёт в iTunes и Deezer; нужен интернет.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("MusicBrainz", isOn: $musicBrainzEnabled)
+                Text(L10n.string("Поиск метаданных и обложек в MusicBrainz и Cover Art Archive. Запросы ограничены одним в секунду, результаты кэшируются."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Toggle("Показывать формат и частоту дискретизации", isOn: $showFormatColumn)

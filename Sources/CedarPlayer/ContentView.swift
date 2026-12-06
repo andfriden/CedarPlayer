@@ -479,6 +479,10 @@ struct ContentView: View {
                                         }
                                     }
                                 }
+                                Button("Найти в MusicBrainz…") {
+                                    NotificationCenter.default.post(name: .lookupMusicBrainz,
+                                                                    object: track)
+                                }
                                 Button("Показать в Finder") {
                                     NSWorkspace.shared.activateFileViewerSelecting([track.url])
                                 }

@@ -101,7 +101,7 @@ final class TagWriterTests: XCTestCase {
     func testWritesFLACTagsAndKeepsAudio() throws {
         let url = try makeFLAC()
         try TagWriter.write(TagEdit(title: "Заголовок", artist: "Кто-то", album: "Альбом",
-                                    albumArtist: "Кто-то", trackNumber: 3,
+                                    albumArtist: "Кто-то", trackNumber: 3, discNumber: 2,
                                     genre: "Rock", year: "2004", composer: "Автор"), to: url)
 
         let tags = TagReader.read(url: url)
@@ -109,6 +109,7 @@ final class TagWriterTests: XCTestCase {
         XCTAssertEqual(tags.artist, "Кто-то")
         XCTAssertEqual(tags.album, "Альбом")
         XCTAssertEqual(tags.trackNumber, 3)
+        XCTAssertEqual(tags.discNumber, 2)
         XCTAssertEqual(tags.genre, "Rock")
         XCTAssertEqual(tags.year, "2004")
         XCTAssertEqual(tags.composer, "Автор")
@@ -127,11 +128,12 @@ final class TagWriterTests: XCTestCase {
         try file.write(to: url)
 
         try TagWriter.write(TagEdit(title: "MP3", artist: "A", album: "B", albumArtist: "C", trackNumber: 5,
-                                    genre: "Pop", year: "2010"), to: url)
+                                    discNumber: 2, genre: "Pop", year: "2010"), to: url)
 
         let tags = TagReader.read(url: url)
         XCTAssertEqual(tags.title, "MP3")
         XCTAssertEqual(tags.trackNumber, 5)
+        XCTAssertEqual(tags.discNumber, 2)
         XCTAssertEqual(tags.genre, "Pop")
         XCTAssertEqual(tags.year, "2010")
 

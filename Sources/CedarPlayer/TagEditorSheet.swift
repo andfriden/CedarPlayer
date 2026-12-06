@@ -83,6 +83,7 @@ struct TagEditorSheet: View {
                            album: album.trimmingCharacters(in: .whitespacesAndNewlines),
                            albumArtist: albumArtist.trimmingCharacters(in: .whitespacesAndNewlines),
                            trackNumber: Int(trackNumber.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0,
+                           discNumber: track.discNumber,
                            genre: genre.trimmingCharacters(in: .whitespacesAndNewlines),
                            year: year.trimmingCharacters(in: .whitespacesAndNewlines),
                            composer: composer.trimmingCharacters(in: .whitespacesAndNewlines))

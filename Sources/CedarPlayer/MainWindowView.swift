@@ -12,6 +12,7 @@ struct MainWindowView: View {
     @State private var window: NSWindow?
     @State private var editingTrack: Track?
     @State private var replayGainRequest: ReplayGainRequest?
+    @State private var musicBrainzTrack: Track?
     @State private var playlistHeight: CGFloat?
     @ObservedObject private var updates = UpdateChecker.shared
 
@@ -62,6 +63,13 @@ struct MainWindowView: View {
             guard !showPlaylist, !library.visibleTracks.isEmpty else { return }
             replayGainRequest = ReplayGainRequest(tracks: library.visibleTracks)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .lookupMusicBrainz)) { note in
+            if let track = note.object as? Track {
+                musicBrainzTrack = track
+            } else if let current = player?.currentTrack {
+                musicBrainzTrack = current
+            }
+        }
         .task { await updates.checkAtLaunch() }
         .alert(item: $updates.available) { update in
             Alert(title: Text(L10n.format("Доступна версия %@", update.version)),
@@ -83,6 +91,13 @@ struct MainWindowView: View {
         .sheet(item: $replayGainRequest) { request in
             if let player {
                 ReplayGainSheet(tracks: request.tracks)
+                    .environmentObject(library)
+                    .environmentObject(player)
+            }
+        }
+        .sheet(item: $musicBrainzTrack) { track in
+            if let player {
+                MusicBrainzSheet(track: track)
                     .environmentObject(library)
                     .environmentObject(player)
             }

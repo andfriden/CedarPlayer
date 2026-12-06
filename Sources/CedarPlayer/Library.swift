@@ -667,10 +667,87 @@ final class Library: ObservableObject {
         tracks[index].album = edit.album
         tracks[index].albumArtist = edit.albumArtist
         tracks[index].trackNumber = edit.trackNumber
+        tracks[index].discNumber = edit.discNumber
         tracks[index].genre = edit.genre
         tracks[index].year = edit.year
         tracks[index].composer = edit.composer
         return tracks[index]
+    }
+
+    struct MusicBrainzApplyResult {
+        var updated = 0
+        var tagFailures = 0
+        var artworkFailures = 0
+    }
+
+    /// Applies MusicBrainz metadata to library entries. Files in formats
+    /// without tag writing support are still updated in the library.
+    @discardableResult
+    func applyMusicBrainz(_ metadata: [UUID: MusicBrainzMetadata],
+                          cover: Data?,
+                          writeTags: Bool) -> MusicBrainzApplyResult {
+        var result = MusicBrainzApplyResult()
+        var changed = tracks
+
+        for index in changed.indices {
+            guard let value = metadata[changed[index].id] else { continue }
+            let track = changed[index]
+
+            if writeTags, TagWriter.supportsWriting(track.url) {
+                let edit = TagEdit(title: value.title,
+                                   artist: value.artist,
+                                   album: value.album,
+                                   albumArtist: value.albumArtist,
+                                   trackNumber: value.trackNumber,
+                                   discNumber: value.discNumber,
+                                   genre: track.genre,
+                                   year: value.year,
+                                   composer: track.composer)
+                do {
+                    try TagWriter.write(edit, to: track.url)
+                } catch {
+                    result.tagFailures += 1
+                }
+            }
+
+            changed[index].title = value.title
+            changed[index].artist = value.artist
+            changed[index].album = value.album
+            changed[index].albumArtist = value.albumArtist
+            changed[index].year = value.year
+            changed[index].trackNumber = value.trackNumber
+            changed[index].discNumber = value.discNumber
+            result.updated += 1
+        }
+
+        guard result.updated > 0 else { return result }
+        tracks = changed
+
+        if let cover {
+            let ids = Set(metadata.keys)
+            setArtwork(cover, for: ids)
+            if writeTags {
+                for id in ids {
+                    guard let track = track(with: id),
+                          TagWriter.supportsWriting(track.url) else { continue }
+                    do {
+                        try TagWriter.embedArtwork(cover, in: track.url)
+                    } catch {
+                        result.artworkFailures += 1
+                    }
+                }
+            }
+        }
+
+        var status = L10n.format("MusicBrainz: обновлено %ld треков", result.updated)
+        if result.tagFailures > 0 {
+            status += L10n.format(" · ошибок записи тегов: %ld", result.tagFailures)
+        }
+        if result.artworkFailures > 0 {
+            status += L10n.format(" · ошибок записи обложки: %ld", result.artworkFailures)
+        }
+        statusMessage = status
+        return result
     }
 
     /// Updates ReplayGain values after a scan. Nil album fields keep the

@@ -116,6 +116,7 @@ struct BatchTagEditorSheet: View {
                 album: setAlbum ? trimmed(album) : track.album,
                 albumArtist: setAlbumArtist ? trimmed(albumArtist) : track.albumArtist,
                 trackNumber: track.trackNumber,
+                discNumber: track.discNumber,
                 genre: setGenre ? trimmed(genre) : track.genre,
                 year: setYear ? trimmed(year) : track.year,
                 composer: setComposer ? trimmed(composer) : track.composer

@@ -154,6 +154,11 @@ struct PlayerPane: View {
         .contextMenu {
             Button("Найти обложку в базе…") { coverTrack = engine.currentTrack }
                 .disabled(engine.currentTrack == nil)
+            Button("Найти в MusicBrainz…") {
+                NotificationCenter.default.post(name: .lookupMusicBrainz,
+                                                object: engine.currentTrack)
+            }
+            .disabled(engine.currentTrack == nil)
         }
     }
 

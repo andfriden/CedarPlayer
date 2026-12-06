@@ -19,6 +19,7 @@ extension Library {
     private static let backedUpSettings = [
         "appearanceMode", "accentChoice", "appLanguage", "showFormatColumn",
         "resumeLastTrack", "checkForUpdates", "autoCoverSearch", "keepMiniOnTop",
+        "musicBrainzEnabled",
         "meterStyle", "crossfadeSeconds", "transitionFadeSeconds",
         "replayGainEnabled", "replayGainMode", "replayGainSettings", "pitchCents",
         "hostedAudioUnitState",
