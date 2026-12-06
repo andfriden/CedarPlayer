@@ -54,15 +54,20 @@ struct CedarPlayerApp: App {
 
         if let path = Self.argumentValue("--segment") {
             let args = CommandLine.arguments
-            let index = args.count > (args.firstIndex(of: "--segment") ?? 0) + 2
-                ? Int(args[(args.firstIndex(of: "--segment") ?? 0) + 2]) ?? 0 : 0
+            let index = args.firstIndex(of: "--segment").flatMap { flagIndex in
+                let valueIndex = flagIndex + 2
+                guard valueIndex < args.count, !args[valueIndex].hasPrefix("--") else { return nil }
+                return Int(args[valueIndex])
+            } ?? 0
             Self.runSegmentTest(cuePath: path, index: index)
         }
 
         if let path = Self.argumentValue("--writetags") {
+            let args = CommandLine.arguments
             let url = URL(fileURLWithPath: path)
             var edit = TagEdit(title: "", artist: "", album: "", albumArtist: "", trackNumber: 0)
-            for argument in CommandLine.arguments where argument.contains("=") {
+            for argument in args.dropFirst((args.firstIndex(of: "--writetags") ?? 0) + 2)
+                where argument.contains("=") {
                 let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
                 guard parts.count == 2 else { continue }
                 switch parts[0].lowercased() {
@@ -91,7 +96,7 @@ struct CedarPlayerApp: App {
 
         if let index = CommandLine.arguments.firstIndex(of: "--embedcover") {
             let rest = Array(CommandLine.arguments.dropFirst(index + 1))
-            guard rest.count >= 2 else { print("нужны файл и картинка"); exit(1) }
+            guard rest.count >= 2 else { print("EMBED error: need file and image"); exit(1) }
             do {
                 let image = try Data(contentsOf: URL(fileURLWithPath: rest[1]))
                 try TagWriter.embedArtwork(image, in: URL(fileURLWithPath: rest[0]))
@@ -105,15 +110,18 @@ struct CedarPlayerApp: App {
         }
 
         if CommandLine.arguments.contains("--audiodevices") {
+            let args = CommandLine.arguments
             let engine = PlayerEngine()
             print("AUDIO default=\(AudioDevices.defaultOutputUID ?? "-")")
             for device in engine.outputDevices {
                 print("AUDIO device=\(device.name) uid=\(device.id) channels=\(device.channels)")
             }
-            if let index = CommandLine.arguments.firstIndex(of: "--audiodevices"),
-               CommandLine.arguments.count > index + 1 {
-                engine.selectOutput(uid: CommandLine.arguments[index + 1])
-                RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            if let flagIndex = args.firstIndex(of: "--audiodevices") {
+                let valueIndex = flagIndex + 1
+                if valueIndex < args.count, !args[valueIndex].hasPrefix("--") {
+                    engine.selectOutput(uid: args[valueIndex])
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+                }
             }
             print("AUDIO selected=\(engine.selectedOutputUID ?? "-") format=\(engine.outputFormatDescription) error=\(engine.errorMessage ?? "-")")
             exit(0)
@@ -129,7 +137,7 @@ struct CedarPlayerApp: App {
 
         if let index = CommandLine.arguments.firstIndex(of: "--snapshot-compare") {
             let rest = Array(CommandLine.arguments.dropFirst(index + 1))
-            guard rest.count >= 2 else { print("нужны каталог снимков и эталонов"); exit(1) }
+            guard rest.count >= 2 else { print("SNAPSHOT error: need output and baseline directories"); exit(1) }
             Self.runSnapshotCompare(output: rest[0], baseline: rest[1])
         }
 
@@ -139,11 +147,11 @@ struct CedarPlayerApp: App {
 
         if let index = CommandLine.arguments.firstIndex(of: "--watchtest") {
             guard ProcessInfo.processInfo.environment["CEDAR_LIBRARY_DIR"] != nil else {
-                print("watchtest: задайте CEDAR_LIBRARY_DIR")
+                print("WATCH error: set CEDAR_LIBRARY_DIR")
                 exit(1)
             }
             let rest = Array(CommandLine.arguments.dropFirst(index + 1))
-            guard rest.count >= 2 else { print("нужны папка и файл"); exit(1) }
+            guard rest.count >= 2 else { print("WATCH error: need folder and file"); exit(1) }
             let library = Library()
             let folder = URL(fileURLWithPath: rest[0])
             library.addWatchFolder(folder)
@@ -157,7 +165,7 @@ struct CedarPlayerApp: App {
 
         if let index = CommandLine.arguments.firstIndex(of: "--gapless") {
             let rest = Array(CommandLine.arguments.dropFirst(index + 1))
-            guard rest.count >= 2 else { print("нужны два файла"); exit(1) }
+            guard rest.count >= 2 else { print("GAPLESS error: need two files"); exit(1) }
             let engine = PlayerEngine()
             var first = Track(url: URL(fileURLWithPath: rest[0])); first.title = "A"
             var second = Track(url: URL(fileURLWithPath: rest[1])); second.title = "B"
@@ -173,7 +181,7 @@ struct CedarPlayerApp: App {
 
         if let index = CommandLine.arguments.firstIndex(of: "--crossfadetest") {
             let rest = Array(CommandLine.arguments.dropFirst(index + 1))
-            guard rest.count >= 2 else { print("нужны два файла"); exit(1) }
+            guard rest.count >= 2 else { print("CROSSFADE error: need two files"); exit(1) }
             let engine = PlayerEngine()
             var first = Track(url: URL(fileURLWithPath: rest[0]))
             first.title = "A"
@@ -217,7 +225,11 @@ struct CedarPlayerApp: App {
 
         if let index = CommandLine.arguments.firstIndex(of: "--playlist-import") {
             let rest = Array(CommandLine.arguments.dropFirst(index + 1))
-            Self.runPlaylistImportTest(path: rest.first ?? "", name: rest.count > 1 ? rest[1] : "Плейлист")
+            guard let path = rest.first, !path.isEmpty else {
+                print("PLAYLIST error: need folder path")
+                exit(1)
+            }
+            Self.runPlaylistImportTest(path: path, name: rest.count > 1 ? rest[1] : "Плейлист")
         }
 
         if let index = CommandLine.arguments.firstIndex(of: "--cover") {
@@ -386,7 +398,20 @@ struct CedarPlayerApp: App {
     private static func runSnapshots(path: String) -> Never {
         let directory = URL(fileURLWithPath: path)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        // Snapshot preferences are temporary: restore the previous values after
+        // rendering so the real user settings are untouched.
         let defaults = UserDefaults.standard
+        let snapshotKeys = ["meterStyle", "appLanguage", "playlistFilter", "sortKey", "playlistSortAscending"]
+        let previous = snapshotKeys.reduce(into: [String: Any]()) { result, key in
+            if let value = defaults.object(forKey: key) { result[key] = value }
+        }
+        let keysToRemove = snapshotKeys.filter { previous[$0] == nil }
+        defer {
+            for (key, value) in previous { defaults.set(value, forKey: key) }
+            for key in keysToRemove { defaults.removeObject(forKey: key) }
+            Theme.forcedDark = nil
+        }
         defaults.set("segments", forKey: "meterStyle")
         defaults.set("ru", forKey: "appLanguage")
         defaults.set("all", forKey: "playlistFilter")
@@ -422,7 +447,7 @@ struct CedarPlayerApp: App {
         let outputDir = URL(fileURLWithPath: output)
         let baselineDir = URL(fileURLWithPath: baseline)
         guard let files = try? fm.contentsOfDirectory(at: baselineDir, includingPropertiesForKeys: nil) else {
-            print("SNAPSHOT COMPARE: эталоны не найдены")
+            print("SNAPSHOT COMPARE error: baseline directory not found")
             exit(1)
         }
         var failures = 0
@@ -434,15 +459,22 @@ struct CedarPlayerApp: App {
                 failures += 1
                 continue
             }
-            let diff = imageDifference(expected, actual)
+            guard let diff = imageDifference(expected, actual) else {
+                print("SNAPSHOT unreadable=\(expected.lastPathComponent)")
+                failures += 1
+                continue
+            }
             compared += 1
-            let percent = (diff ?? 1) * 100
+            let percent = diff * 100
             print(String(format: "SNAPSHOT %@ diff=%.2f%%", expected.lastPathComponent, percent))
-            if percent > 10 { failures += 1 }
+            if percent > Self.snapshotDiffThreshold * 100 { failures += 1 }
         }
         print("SNAPSHOT COMPARE files=\(compared) failures=\(failures)")
         exit(failures == 0 ? 0 : 1)
     }
+
+    /// Images differing by more than this fraction fail the compare.
+    private static let snapshotDiffThreshold = 0.10
 
     /// Mean brightness difference after scaling to 64×64; tolerates font smoothing.
     private static func imageDifference(_ lhs: URL, _ rhs: URL) -> Double? {
@@ -458,17 +490,21 @@ struct CedarPlayerApp: App {
         guard let image = NSImage(contentsOf: url),
               let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         let side = 64
-        var data = [UInt8](repeating: 0, count: side * side)
-        guard let context = CGContext(data: &data,
-                                      width: side,
-                                      height: side,
-                                      bitsPerComponent: 8,
-                                      bytesPerRow: side,
-                                      space: CGColorSpaceCreateDeviceGray(),
-                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
-        context.interpolationQuality = .high
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
-        return data
+        var samples = [UInt8](repeating: 0, count: side * side)
+        let succeeded: Bool = samples.withUnsafeMutableBytes { buffer in
+            guard let baseAddress = buffer.baseAddress,
+                  let context = CGContext(data: baseAddress,
+                                          width: side,
+                                          height: side,
+                                          bitsPerComponent: 8,
+                                          bytesPerRow: side,
+                                          space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.interpolationQuality = .high
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return succeeded ? samples : nil
     }
 
     /// Diagnostics: library, files, artwork cache and settings.
@@ -543,7 +579,7 @@ struct CedarPlayerApp: App {
     /// Requires CEDAR_LIBRARY_DIR to avoid touching the working library.
     private static func runPlaylistImportTest(path: String, name: String) -> Never {
         guard ProcessInfo.processInfo.environment["CEDAR_LIBRARY_DIR"] != nil else {
-            print("playlist-import: задайте CEDAR_LIBRARY_DIR")
+            print("PLAYLIST error: set CEDAR_LIBRARY_DIR")
             exit(1)
         }
         let semaphore = DispatchSemaphore(value: 0)
@@ -595,7 +631,7 @@ struct CedarPlayerApp: App {
     /// Requires CEDAR_LIBRARY_DIR to avoid touching the working library.
     private static func runRenderUITest(path: String) -> Never {
         guard ProcessInfo.processInfo.environment["CEDAR_LIBRARY_DIR"] != nil else {
-            print("render-ui: задайте CEDAR_LIBRARY_DIR, чтобы не затронуть рабочую библиотеку")
+            print("RENDER error: set CEDAR_LIBRARY_DIR")
             exit(1)
         }
         let semaphore = DispatchSemaphore(value: 0)
@@ -802,7 +838,7 @@ struct CedarPlayerApp: App {
     private static func runSegmentTest(cuePath: String, index: Int) -> Never {
         guard let sheet = CueParser.parse(url: URL(fileURLWithPath: cuePath)),
               sheet.tracks.indices.contains(index) else {
-            print("SEGMENT error: cue/трек не найдены"); exit(2)
+            print("SEGMENT error: cue or track not found"); exit(2)
         }
         let entry = sheet.tracks[index]
         var track = Track(url: sheet.fileURL)
@@ -817,7 +853,7 @@ struct CedarPlayerApp: App {
         RunLoop.main.run(until: Date().addingTimeInterval(1.2))
         print(String(format: "SEGMENT %02d title=%@ duration=%.2f position=%.2f playing=%@ error=%@",
                      entry.number, entry.title, engine.duration, engine.position,
-                     engine.isPlaying ? "yes" : "no", engine.errorMessage ?? "нет"))
+                     engine.isPlaying ? "yes" : "no", engine.errorMessage ?? "none"))
         exit(engine.errorMessage == nil ? 0 : 1)
     }
 
@@ -827,7 +863,7 @@ struct CedarPlayerApp: App {
         let url = URL(fileURLWithPath: path)
         var report: [String] = []
         guard FileManager.default.fileExists(atPath: path) else {
-            print("SELFTEST error: файл не найден")
+            print("SELFTEST error: file not found")
             exit(2)
         }
         var track = Track(url: url)
@@ -838,7 +874,7 @@ struct CedarPlayerApp: App {
         engine.setQueue([track], startAt: 0)
         report.append("loaded=\(engine.currentTrack != nil)")
         report.append("duration=\(String(format: "%.2f", engine.duration))")
-        report.append("error=\(engine.errorMessage ?? "нет")")
+        report.append("error=\(engine.errorMessage ?? "none")")
         engine.play()
         RunLoop.main.run(until: Date().addingTimeInterval(1.2))
         report.append("playing=\(engine.isPlaying)")

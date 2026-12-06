@@ -452,3 +452,13 @@
 "Прогресс" = "Progress";
 "Волна" = "Wave";
 "В режиме «Волна» волна выполняет роль полосы перемотки, обычный прогресс-бар скрывается." = "In Wave mode the waveform acts as the seek bar and the usual progress bar is hidden.";
+
+"Добавить закладку" = "Add Bookmark";
+"Закладка" = "Bookmark";
+"Закладки" = "Bookmarks";
+"Перейти" = "Go To";
+"Повторить фрагмент" = "Repeat Section";
+"Выберите трек" = "Choose a Track";
+"Случайный порядок" = "Shuffle";
+"Стоп" = "Stop";
+"Порядок плейлиста изменён" = "Playlist Order Changed";

@@ -239,7 +239,11 @@ struct PlayerPane: View {
     private var visualizer: some View {
         // In waveform-progress mode the waveform lives in the seek row, so
         // the small meter strip is hidden.
-        if usesWaveformProgress { EmptyView() } else {
+        if usesWaveformProgress { EmptyView() } else { visualizerContent }
+    }
+
+    @ViewBuilder
+    private var visualizerContent: some View {
         let style = currentStyle
         if style == .spectrum {
             CyberSpectrum(bands: engine.spectrum,
@@ -253,7 +257,7 @@ struct PlayerPane: View {
                 engine.seek(to: fraction * engine.duration)
             }
         } else {
-            LevelMeterStrip(style: currentStyle,
+            LevelMeterStrip(style: style,
                             levelLeft: engine.levelL,
                             levelRight: engine.levelR,
                             peakLeft: engine.peakL,
@@ -265,7 +269,6 @@ struct PlayerPane: View {
                             monochrome: true)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
-        }
         }
     }
 
