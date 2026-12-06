@@ -118,6 +118,9 @@ resources are not used.
 - Visualizer with 5 styles: segments, bars, LED dots, FFT spectrum (1024
   points, 48 bands) and a seekable waveform. The first four styles change on
   click; the waveform is a click/drag seek surface with playback progress.
+- Seek bar: either the usual progress bar or the waveform (Settings →
+  “Seek bar”). In Wave mode the waveform replaces the progress bar and the
+  small meter strip falls back to the spectrum.
 - Spectrogram window: a live waterfall of the playback FFT spectrum that
   scrolls from right to left (Controls → Spectrogram).
 - Separate analog VU meter window: two calibrated L/R meters, 0 VU = −12 dBFS,
@@ -547,6 +550,9 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
 - Визуализатор 5 стилей: сегменты, полосы, LED-точки, FFT-спектр (1024 точки,
   48 полос) и волна с перемоткой. Первые четыре стиля переключаются кликом,
   волна работает как поверхность seek с отображением прогресса.
+- Полоса перемотки: обычный прогресс-бар или волна (Настройки → «Полоса
+  перемотки»). В режиме «Волна» волна заменяет прогресс-бар, а маленький
+  индикатор переключается на спектр.
 - Окно спектрограммы: живой водопад FFT-спектра воспроизведения, текущий
   кадр справа (Управление → Спектрограмма).
 - Отдельное окно аналогового VU-метра: два калиброванных прибора L/R,

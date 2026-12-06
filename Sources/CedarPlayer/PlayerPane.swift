@@ -7,6 +7,7 @@ struct PlayerPane: View {
     @EnvironmentObject private var engine: PlayerEngine
     @EnvironmentObject private var library: Library
     @AppStorage("meterStyle") private var meterStyleRaw = MeterStyle.spectrum.rawValue
+    @AppStorage("playerSeekStyle") private var seekStyleRaw = "progress"
     @AppStorage("showPlaylist") private var showPlaylist = true
     @Environment(\.openWindow) private var openWindow
     @State private var coverTrack: Track?
@@ -20,7 +21,7 @@ struct PlayerPane: View {
             backdrop
             VStack(spacing: 0) {
                 topRow
-                    .frame(height: 132)
+                    .frame(height: usesWaveformProgress ? 108 : 132)
                 seekBlock
                     .padding(.top, 10)
                 transportRow
@@ -236,11 +237,15 @@ struct PlayerPane: View {
 
     @ViewBuilder
     private var visualizer: some View {
-        if currentStyle == .spectrum {
+        // In waveform-progress mode the waveform lives in the seek row, so
+        // the small meter strip is hidden.
+        if usesWaveformProgress { EmptyView() } else {
+        let style = currentStyle
+        if style == .spectrum {
             CyberSpectrum(bands: engine.spectrum,
                           peaks: engine.spectrumPeaks,
                           isPlaying: engine.isPlaying)
-        } else if currentStyle == .waveform {
+        } else if style == .waveform {
             WaveformStrip(track: engine.currentTrack,
                           progress: progressFraction,
                           isPlaying: engine.isPlaying) { fraction in
@@ -261,6 +266,7 @@ struct PlayerPane: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
         }
+        }
     }
 
     private var currentStyle: MeterStyle {
@@ -276,27 +282,56 @@ struct PlayerPane: View {
     // MARK: Seek
 
     private var seekBlock: some View {
-        VStack(spacing: 4) {
-            CyberProgressBar(value: progressFraction, height: 4, thumbSize: 10) { fraction in
-                guard engine.duration > 0 else { return }
-                engine.seek(to: fraction * engine.duration)
+        Group {
+            if usesWaveformProgress {
+                VStack(spacing: 4) {
+                    WaveformStrip(track: engine.currentTrack,
+                                  progress: progressFraction,
+                                  isPlaying: engine.isPlaying) { fraction in
+                        guard engine.duration > 0, engine.currentTrack != nil else { return }
+                        engine.seek(to: fraction * engine.duration)
+                    }
+                    .frame(height: 18)
+                    .overlay(alignment: .leading) {
+                        loopMarkers
+                    }
+                    timeRow
+                }
+                .frame(height: 36)
+            } else {
+                VStack(spacing: 4) {
+                    CyberProgressBar(value: progressFraction, height: 4, thumbSize: 10) { fraction in
+                        guard engine.duration > 0 else { return }
+                        engine.seek(to: fraction * engine.duration)
+                    }
+                    .overlay(alignment: .leading) {
+                        loopMarkers
+                    }
+                    timeRow
+                }
+                .frame(height: 22)
             }
-            .overlay(alignment: .leading) {
-                loopMarkers
-            }
-            HStack(spacing: 6) {
-                Text(timeText(engine.position))
-                Spacer(minLength: 0)
-                loopButton
-                bookmarkMenu
-                chapterMenu
-                Text("-" + timeText(max(0, engine.duration - engine.position)))
-            }
-            .font(.system(size: 11, weight: .regular, design: .monospaced))
-            .foregroundStyle(Theme.Cyber.tertiaryText)
-            .frame(height: 14)
         }
-        .frame(height: 22)
+    }
+
+    private var timeRow: some View {
+        HStack(spacing: 6) {
+            Text(timeText(engine.position))
+            Spacer(minLength: 0)
+            loopButton
+            bookmarkMenu
+            chapterMenu
+            Text("-" + timeText(max(0, engine.duration - engine.position)))
+        }
+        .font(.system(size: 11, weight: .regular, design: .monospaced))
+        .foregroundStyle(Theme.Cyber.tertiaryText)
+        .frame(height: 14)
+    }
+
+    /// When the user picks the waveform route, the waveform becomes the seek
+    /// surface and the ordinary progress bar is hidden.
+    private var usesWaveformProgress: Bool {
+        seekStyleRaw == "waveform" && currentStyle == .waveform && engine.currentTrack != nil
     }
 
     @ViewBuilder

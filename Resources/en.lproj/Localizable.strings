@@ -447,3 +447,8 @@
 "Глава" = "Chapter";
 
 "Спектрограмма" = "Spectrogram";
+
+"Полоса перемотки" = "Seek Bar";
+"Прогресс" = "Progress";
+"Волна" = "Wave";
+"В режиме «Волна» волна выполняет роль полосы перемотки, обычный прогресс-бар скрывается." = "In Wave mode the waveform acts as the seek bar and the usual progress bar is hidden.";

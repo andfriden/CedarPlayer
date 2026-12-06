@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage("autoCoverSearch") private var autoCoverSearch = true
     @AppStorage("musicBrainzEnabled") private var musicBrainzEnabled = true
     @AppStorage("checkForUpdates") private var checkForUpdates = true
+    @AppStorage("playerSeekStyle") private var playerSeekStyle = "progress"
     @State private var showDuplicates = false
     @AppStorage("appearanceMode") private var appearanceMode = AppearanceMode.system.rawValue
     @AppStorage("accentChoice") private var accentChoice = AccentChoice.theme.rawValue
@@ -115,6 +116,13 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 52, alignment: .trailing)
                 }
+                Picker(L10n.string("Полоса перемотки"), selection: $playerSeekStyle) {
+                    Text(L10n.string("Прогресс")).tag("progress")
+                    Text(L10n.string("Волна")).tag("waveform")
+                }
+                Text(L10n.string("В режиме «Волна» волна выполняет роль полосы перемотки, обычный прогресс-бар скрывается."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle("Выравнивать громкость (ReplayGain)", isOn: $engine.isReplayGainEnabled)
                 Picker("Режим ReplayGain", selection: $engine.replayGainMode) {
                     ForEach(ReplayGainMode.allCases) { mode in
