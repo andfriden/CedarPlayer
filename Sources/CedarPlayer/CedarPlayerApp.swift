@@ -1003,6 +1003,7 @@ struct CedarPlayerApp: App {
                 Divider()
                 Button(L10n.string("Эквалайзер и DSP")) { openWindow(id: "equalizer") }
                     .keyboardShortcut("e", modifiers: .command)
+                Button(L10n.string("Спектрограмма")) { openWindow(id: "spectrogram") }
                 Button(L10n.string("Текст песни")) { openWindow(id: "lyrics") }
                     .keyboardShortcut("l", modifiers: .command)
                 Button(L10n.string("Мини-плеер")) { openWindow(id: "mini") }
@@ -1074,6 +1075,16 @@ struct CedarPlayerApp: App {
         }
         .defaultSize(width: 760, height: 640)
         .windowResizability(.contentSize)
+
+        Window(L10n.string("Спектрограмма"), id: "spectrogram") {
+            SpectrogramView()
+                .environmentObject(engine)
+                .environment(\.locale, interfaceLocale)
+                .id(interfaceIdentity)
+                .preferredColorScheme(colorScheme)
+        }
+        .defaultSize(width: 680, height: 420)
+        .windowResizability(.contentMinSize)
 
         Window(L10n.string("Текст песни"), id: "lyrics") {
             LyricsView()

@@ -118,6 +118,8 @@ resources are not used.
 - Visualizer with 5 styles: segments, bars, LED dots, FFT spectrum (1024
   points, 48 bands) and a seekable waveform. The first four styles change on
   click; the waveform is a click/drag seek surface with playback progress.
+- Spectrogram window: a live waterfall of the playback FFT spectrum that
+  scrolls from right to left (Controls → Spectrogram).
 - Separate analog VU meter window: two calibrated L/R meters, 0 VU = −12 dBFS,
   scale −20…+3 VU, 300 ms ballistics (single-pole smoothing of raw RMS), a red
   zone from 0 VU and an LED that lights together with the needle in that zone
@@ -360,6 +362,7 @@ CedarPlayer/
     ├── MoreMenuButton.swift      AppKit “More” menu
     ├── ContentView.swift         “Library” window
     ├── MeterViews.swift          visualizer styles and VU meter
+    ├── SpectrogramView.swift     live spectrum waterfall window
     ├── WaveformView.swift        waveform analyzer, cache and seek strip
     ├── HostedAudioUnits.swift    third-party Audio Unit picker and parameters
     ├── EqualizerView.swift       equalizer
@@ -544,6 +547,8 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
 - Визуализатор 5 стилей: сегменты, полосы, LED-точки, FFT-спектр (1024 точки,
   48 полос) и волна с перемоткой. Первые четыре стиля переключаются кликом,
   волна работает как поверхность seek с отображением прогресса.
+- Окно спектрограммы: живой водопад FFT-спектра воспроизведения, текущий
+  кадр справа (Управление → Спектрограмма).
 - Отдельное окно аналогового VU-метра: два калиброванных прибора L/R,
   0 VU = −12 dBFS, шкала −20…+3 VU, баллистика 300 мс (одно-полюсное сглаживание
   сырого RMS), красная зона от 0 VU и LED, загорающийся вместе со стрелкой в этой
@@ -789,6 +794,7 @@ CedarPlayer/
     ├── MoreMenuButton.swift      меню «Ещё» на AppKit
     ├── ContentView.swift         окно «Библиотека»
     ├── MeterViews.swift          стили визуализатора и VU-метр
+    ├── SpectrogramView.swift     окно спектрограммы
     ├── EqualizerView.swift       эквалайзер
     ├── PlayerWindowView.swift    текст песни, мини-плеер
     ├── ArtworkWindowView.swift   окно обложки
