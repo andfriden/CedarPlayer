@@ -45,6 +45,8 @@ struct LyricsCandidate: Identifiable, Decodable {
 actor LyricsService {
     static let shared = LyricsService()
 
+    private static let maxResponseBytes = 2 * 1024 * 1024
+
     private let session: URLSession
 
     init() {
@@ -88,6 +90,9 @@ actor LyricsService {
             let suffix = retry.map { L10n.format(" (повтор через %@ с)", $0) } ?? ""
             throw LyricsError.network(L10n.format("LRCLIB вернул %ld%@", http.statusCode, suffix))
         }
+        guard data.count <= Self.maxResponseBytes else {
+            throw LyricsError.network(L10n.string("Ответ слишком большой"))
+        }
 
         struct Response: Decodable {
             let instrumental: Bool?
@@ -130,6 +135,9 @@ actor LyricsService {
             let retry = http.value(forHTTPHeaderField: "Retry-After")
             let suffix = retry.map { L10n.format(" (повтор через %@ с)", $0) } ?? ""
             throw LyricsError.network(L10n.format("LRCLIB вернул %ld%@", http.statusCode, suffix))
+        }
+        guard data.count <= Self.maxResponseBytes else {
+            throw LyricsError.network(L10n.string("Ответ слишком большой"))
         }
         let rows = try JSONDecoder().decode([LyricsCandidate].self, from: data)
         let result = rows.filter {

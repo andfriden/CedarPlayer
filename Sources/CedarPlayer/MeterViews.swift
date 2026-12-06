@@ -6,7 +6,6 @@ enum MeterStyle: String, CaseIterable, Identifiable {
     case bar
     case dots
     case spectrum
-    case waveform
 
     var id: String { rawValue }
 
@@ -16,7 +15,6 @@ enum MeterStyle: String, CaseIterable, Identifiable {
         case .bar: return L10n.string("Сплошная шкала")
         case .dots: return L10n.string("Точка с пиком")
         case .spectrum: return L10n.string("Спектр")
-        case .waveform: return L10n.string("Волна")
         }
     }
 }
@@ -46,7 +44,6 @@ struct LevelMeterStrip: View {
             case .bar: drawBars(context: context, size: size)
             case .dots: drawDots(context: context, size: size)
             case .spectrum: drawSpectrum(context: context, size: size)
-            case .waveform: break
             }
             if showsScale {
                 drawScale(context: context, size: size)
@@ -61,7 +58,8 @@ struct LevelMeterStrip: View {
     private func drawSegments(context: GraphicsContext, size: CGSize) {
         let gap: CGFloat = 1.6
         let barHeight = rowHeight(size)
-        let segmentWidth = (size.width - gap * CGFloat(segments - 1)) / CGFloat(segments)
+        guard segments > 0 else { return }
+        let segmentWidth = max(0, (size.width - gap * CGFloat(segments - 1)) / CGFloat(segments))
 
         drawSegmentRow(context: context, size: size, y: 0, height: barHeight,
                        value: levelLeft, peak: peakLeft, width: segmentWidth, gap: gap)

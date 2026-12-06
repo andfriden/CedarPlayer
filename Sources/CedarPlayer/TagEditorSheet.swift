@@ -57,7 +57,7 @@ struct TagEditorSheet: View {
                 Spacer()
                 Button("Отмена") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Сохранить") { save() }
+                Button("Сохранить") { Task { await save() } }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -77,7 +77,7 @@ struct TagEditorSheet: View {
         }
     }
 
-    private func save() {
+    private func save() async {
         let edit = TagEdit(title: title.trimmingCharacters(in: .whitespacesAndNewlines),
                            artist: artist.trimmingCharacters(in: .whitespacesAndNewlines),
                            album: album.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -87,14 +87,15 @@ struct TagEditorSheet: View {
                            genre: genre.trimmingCharacters(in: .whitespacesAndNewlines),
                            year: year.trimmingCharacters(in: .whitespacesAndNewlines),
                            composer: composer.trimmingCharacters(in: .whitespacesAndNewlines))
-        do {
-            if let updated = try library.applyTags(edit, to: track.id) {
-                engine.syncCurrentTrack(with: updated)
-            }
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
+        let failed = await TagIO.writeTags([(edit, track.url)])
+        if !failed.isEmpty {
+            errorMessage = L10n.string("Не удалось записать теги в файл")
+            return
         }
+        if let updated = library.applyMetadata(edit, to: track.id) {
+            engine.syncCurrentTrack(with: updated)
+        }
+        dismiss()
     }
 }
 

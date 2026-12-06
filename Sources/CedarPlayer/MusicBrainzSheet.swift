@@ -398,6 +398,7 @@ struct MusicBrainzSheet: View {
         defer { isApplying = false }
 
         var metadata: [UUID: MusicBrainzMetadata] = [:]
+        var urls: [UUID: URL] = [:]
         for match in currentMatches {
             guard let remote = match.remote else { continue }
             metadata[match.local.id] = MusicBrainzMetadata(
@@ -409,6 +410,7 @@ struct MusicBrainzSheet: View {
                 trackNumber: remote.number,
                 discNumber: remote.disc
             )
+            urls[match.local.id] = match.local.url
         }
         guard !metadata.isEmpty else {
             errorMessage = L10n.string("Не удалось сопоставить треки с релизом.")
@@ -423,9 +425,46 @@ struct MusicBrainzSheet: View {
             coverData = nil
         }
 
-        _ = library.applyMusicBrainz(metadata,
-                                     cover: coverData,
-                                     writeTags: writeTags)
+        // File writes happen off the main actor; the library update stays on it.
+        var tagFailures = 0
+        var artworkFailures = 0
+        if writeTags {
+            var edits: [(TagEdit, URL)] = []
+            for (id, value) in metadata {
+                guard let url = urls[id], TagWriter.supportsWriting(url) else { continue }
+                let local = library.track(with: id)
+                edits.append((TagEdit(title: value.title,
+                                      artist: value.artist,
+                                      album: value.album,
+                                      albumArtist: value.albumArtist,
+                                      trackNumber: value.trackNumber,
+                                      discNumber: value.discNumber,
+                                      genre: local?.genre ?? "",
+                                      year: value.year,
+                                      composer: local?.composer ?? ""),
+                              url))
+            }
+            tagFailures = await TagIO.writeTags(edits).count
+            if let data = coverData {
+                artworkFailures = await TagIO.embedArtwork(data,
+                                                           to: edits.map(\.1),
+                                                           embed: true).count
+            }
+        }
+
+        // Library/metadata update (never performs file writes itself).
+        let result = library.applyMusicBrainz(metadata,
+                                              cover: coverData,
+                                              writeTags: false)
+        var status = L10n.format("MusicBrainz: обновлено %ld треков", result.updated)
+        if tagFailures > 0 {
+            status += L10n.format(" · ошибок записи тегов: %ld", tagFailures)
+        }
+        if artworkFailures > 0 {
+            status += L10n.format(" · ошибок записи обложки: %ld", artworkFailures)
+        }
+        library.statusMessage = status
+
         if let updated = library.track(with: track.id) {
             engine.syncCurrentTrack(with: updated)
         }

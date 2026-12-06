@@ -52,7 +52,7 @@ struct CoverPickerSheet: View {
                 Spacer()
                 Button("Закрыть") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Применить") { apply() }
+                Button("Применить") { Task { await apply() } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(selectedID == nil)
             }
@@ -142,7 +142,7 @@ struct CoverPickerSheet: View {
         }
     }
 
-    private func apply() {
+    private func apply() async {
         guard let candidate = candidates.first(where: { $0.id == selectedID }) else { return }
         var ids: Set<UUID> = [track.id]
         if applyToAlbum, !track.album.isEmpty {
@@ -150,28 +150,22 @@ struct CoverPickerSheet: View {
         }
         library.setArtwork(candidate.imageData, for: ids)
 
-        var failures = 0
-        if embedInFile {
-            for id in ids {
-                guard let target = library.track(with: id),
-                      ["flac", "mp3"].contains(target.url.pathExtension.lowercased()) else { continue }
-                do {
-                    try TagWriter.embedArtwork(candidate.imageData, in: target.url)
-                } catch {
-                    failures += 1
-                }
-            }
-        }
+        let urls = ids.compactMap { library.track(with: $0)?.url }
+            .filter { ["flac", "mp3"].contains($0.pathExtension.lowercased()) }
+        let imageData = candidate.imageData
+        let shouldEmbed = embedInFile
+
+        let embedFailures = await TagIO.embedArtwork(imageData, to: urls, embed: shouldEmbed).count
 
         if let updated = library.track(with: track.id) {
             engine.syncCurrentTrack(with: updated)
         }
         NowPlayingService.shared.refreshNow()
 
-        if !embedInFile {
+        if !shouldEmbed {
             library.statusMessage = L10n.string("Обложка добавлена в библиотеку")
-        } else if failures > 0 {
-            library.statusMessage = L10n.format("Обложка в библиотеке; в файл не записалось: %ld", failures)
+        } else if embedFailures > 0 {
+            library.statusMessage = L10n.format("Обложка в библиотеке; в файл не записалось: %ld", embedFailures)
         } else {
             library.statusMessage = L10n.string("Обложка сохранена в файл")
         }

@@ -1347,6 +1347,7 @@ final class PlayerEngine: ObservableObject {
         // already be queued on the main actor — no longer matches and cannot
         // trigger a second handleTrackEnd/next transition.
         generation += 1
+        let settledToken = generation
 
         let old = activeNode
         old?.stop()
@@ -1363,7 +1364,7 @@ final class PlayerEngine: ObservableObject {
         clearPlaybackLoop()
         currentTrack = state.track
         queueIndex = state.index
-        generation = state.incomingToken
+        generation = settledToken
         activeNode.volume = 1
         position = 0
         applyReplayGain()

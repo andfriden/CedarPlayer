@@ -30,8 +30,18 @@ enum CoverArtError: LocalizedError {
 actor CoverArtService {
     static let shared = CoverArtService()
 
+    private static let maxDownloadBytes = 10 * 1024 * 1024
+
+    private static let cacheLimit = 100
+    private static let cacheTTL: TimeInterval = 30 * 60
+
     private let session: URLSession
-    private var cache: [String: [CoverCandidate]] = [:]
+    private var cache: [String: CacheEntry] = [:]
+
+    private struct CacheEntry {
+        let candidates: [CoverCandidate]
+        let storedAt: Date
+    }
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -46,7 +56,9 @@ actor CoverArtService {
         guard !album.isEmpty else { throw CoverArtError.noQuery }
 
         let key = "\(artist)|\(album)".lowercased()
-        if let cached = cache[key], !cached.isEmpty { return cached }
+        if let entry = cache[key], Date().timeIntervalSince(entry.storedAt) < Self.cacheTTL, !entry.candidates.isEmpty {
+            return entry.candidates
+        }
 
         let source = ProcessInfo.processInfo.environment["CEDAR_COVER_SOURCE"]
         var results = source == "deezer" ? [] : ((try? await searchITunes(artist: artist, album: album)) ?? [])
@@ -68,7 +80,12 @@ actor CoverArtService {
             }
         }
         guard !results.isEmpty else { throw CoverArtError.noResults }
-        cache[key] = results
+        let now = Date()
+        if cache.count >= Self.cacheLimit {
+            let oldest = cache.min { $0.value.storedAt < $1.value.storedAt }?.key
+            if let oldest { cache.removeValue(forKey: oldest) }
+        }
+        cache[key] = CacheEntry(candidates: results, storedAt: now)
         return results
     }
 
@@ -170,6 +187,9 @@ actor CoverArtService {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw CoverArtError.network("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+        }
+        guard data.count <= Self.maxDownloadBytes else {
+            throw CoverArtError.network("ответ слишком большой")
         }
         return data
     }

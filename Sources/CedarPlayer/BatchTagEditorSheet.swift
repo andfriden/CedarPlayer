@@ -79,7 +79,7 @@ struct BatchTagEditorSheet: View {
                 } else {
                     Button(L10n.string("Отмена")) { dismiss() }
                         .keyboardShortcut(.cancelAction)
-                    Button(L10n.string("Применить")) { apply() }
+                    Button(L10n.string("Применить")) { Task { await apply() } }
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canApply)
                 }
@@ -103,12 +103,10 @@ struct BatchTagEditorSheet: View {
         }
     }
 
-    private func apply() {
+    private func apply() async {
         guard canApply else { return }
-        var updated = 0
-        var failures = 0
-        var firstFailure: String?
 
+        var edits: [(TagEdit, URL)] = []
         for track in tracks {
             let edit = TagEdit(
                 title: track.title,
@@ -121,28 +119,34 @@ struct BatchTagEditorSheet: View {
                 year: setYear ? trimmed(year) : track.year,
                 composer: setComposer ? trimmed(composer) : track.composer
             )
-            do {
-                if let changed = try library.applyTags(edit, to: track.id) {
-                    updated += 1
-                    if engine.currentTrack?.id == changed.id {
-                        engine.syncCurrentTrack(with: changed)
-                    }
-                }
-            } catch {
-                failures += 1
-                if firstFailure == nil {
-                    firstFailure = "\(track.url.lastPathComponent): \(error.localizedDescription)"
+            edits.append((edit, track.url))
+        }
+
+        let failed = await TagIO.writeTags(edits)
+        let failedSet = Set(failed)
+        var firstFailure: String?
+        for (_, url) in edits where failedSet.contains(url) && firstFailure == nil {
+            firstFailure = url.lastPathComponent
+        }
+
+        var updated = 0
+        for (edit, url) in edits where !failedSet.contains(url) {
+            guard let track = tracks.first(where: { $0.url == url }) else { continue }
+            if let changed = library.applyMetadata(edit, to: track.id) {
+                updated += 1
+                if engine.currentTrack?.id == changed.id {
+                    engine.syncCurrentTrack(with: changed)
                 }
             }
         }
 
         let summary = L10n.format("Обновлено: %ld из %ld", updated, tracks.count)
         library.statusMessage = summary
-        if failures == 0 {
+        if failed.isEmpty {
             dismiss()
         } else {
             errorMessage = L10n.format("Обновлено: %ld из %ld; ошибок: %ld. %@",
-                                       updated, tracks.count, failures, firstFailure ?? "")
+                                       updated, tracks.count, failed.count, firstFailure ?? "")
             finished = true
         }
     }

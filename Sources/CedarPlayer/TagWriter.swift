@@ -473,3 +473,57 @@ enum TagWriter {
               UInt8(value & 0x7F)])
     }
 }
+
+/// Runs tag file I/O on a background queue so the main actor is not blocked
+/// while FLAC/MP3 files are rewritten and fsynced.
+enum TagIO {
+
+    private static let queue = DispatchQueue(label: "cedar.tag.io", qos: .userInitiated)
+
+    /// Embeds artwork into the given files off the main actor.
+    /// Returns the URLs whose writes failed.
+    @discardableResult
+    static func embedArtwork(_ imageData: Data, to urls: [URL], embed: Bool) async -> [URL] {
+        guard embed else { return [] }
+        return await failingURLs(on: urls) { url in
+            try TagWriter.embedArtwork(imageData, in: url)
+        }
+    }
+
+    /// Writes tags into the given files off the main actor.
+    /// Returns the URLs whose writes failed.
+    @discardableResult
+    static func writeTags(_ edits: [(TagEdit, URL)]) async -> [URL] {
+        await failingURLs(on: edits.map(\.1)) { url in
+            guard let edit = edits.first(where: { $0.1 == url })?.0 else { return }
+            try TagWriter.write(edit, to: url)
+        }
+    }
+
+    private static func failingURLs(on urls: [URL],
+                                    _ write: @escaping (URL) throws -> Void) async -> [URL] {
+        await withCheckedContinuation { continuation in
+            var failed: [URL] = []
+            let writeGroup = DispatchGroup()
+            let failureLock = NSLock()
+
+            for url in urls {
+                writeGroup.enter()
+                queue.async {
+                    defer { writeGroup.leave() }
+                    do {
+                        try write(url)
+                    } catch {
+                        failureLock.lock()
+                        failed.append(url)
+                        failureLock.unlock()
+                    }
+                }
+            }
+
+            writeGroup.notify(queue: .main) {
+                continuation.resume(returning: failed)
+            }
+        }
+    }
+}

@@ -267,11 +267,6 @@ struct EqualizerView: View {
         }
     }
 
-    private func yOffset(for value: Double) -> CGFloat {
-        let ratio = (30 - value) / 60
-        return faderHeight * CGFloat(ratio) - 8
-    }
-
     // MARK: Footer
 
     private var footer: some View {

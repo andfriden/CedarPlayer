@@ -116,7 +116,7 @@ struct PlayerPane: View {
                     }
                     .padding(.top, 6)
                     .onTapGesture {
-                        if currentStyle != .waveform { cycleMeterStyle() }
+                        cycleMeterStyle()
                     }
                     .help(L10n.format("Визуализатор: %@", currentStyle.title))
 
@@ -237,7 +237,7 @@ struct PlayerPane: View {
 
     @ViewBuilder
     private var visualizer: some View {
-        // In waveform-progress mode the waveform lives in the seek row, so
+        // In waveform-progress mode the waveform occupies the seek row, so
         // the small meter strip is hidden.
         if usesWaveformProgress { EmptyView() } else { visualizerContent }
     }
@@ -249,13 +249,6 @@ struct PlayerPane: View {
             CyberSpectrum(bands: engine.spectrum,
                           peaks: engine.spectrumPeaks,
                           isPlaying: engine.isPlaying)
-        } else if style == .waveform {
-            WaveformStrip(track: engine.currentTrack,
-                          progress: progressFraction,
-                          isPlaying: engine.isPlaying) { fraction in
-                guard engine.duration > 0 else { return }
-                engine.seek(to: fraction * engine.duration)
-            }
         } else {
             LevelMeterStrip(style: style,
                             levelLeft: engine.levelL,
@@ -331,10 +324,10 @@ struct PlayerPane: View {
         .frame(height: 14)
     }
 
-    /// When the user picks the waveform route, the waveform becomes the seek
+    /// When the waveform route is chosen, the waveform becomes the seek
     /// surface and the ordinary progress bar is hidden.
     private var usesWaveformProgress: Bool {
-        seekStyleRaw == "waveform" && currentStyle == .waveform && engine.currentTrack != nil
+        seekStyleRaw == "waveform" && engine.currentTrack != nil
     }
 
     @ViewBuilder
@@ -528,7 +521,6 @@ struct PlayerPane: View {
                     .opacity(engine.currentTrack == nil && engine.currentStation == nil ? 0.5 : 1)
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut(.space, modifiers: [])
                 .disabled(engine.currentTrack == nil && engine.currentStation == nil)
                 .help("Воспроизведение (пробел)")
                 .accessibilityLabel(engine.isPlaying ? L10n.string("Пауза") : L10n.string("Воспроизвести"))

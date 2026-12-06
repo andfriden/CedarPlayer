@@ -238,12 +238,16 @@ actor MusicBrainzService {
     private let cacheRetention: TimeInterval = 30 * 24 * 60 * 60
     private let maxDiskEntries = 400
     private let maxMemoryEntries = 80
+    private let maxResponseBytes = 10 * 1024 * 1024
     private let userAgent = "CedarPlayer/1.4 (https://github.com/andfriden/CedarPlayer)"
+
+    private let ioQueue = DispatchQueue(label: "cedar.musicbrainz.cache.io", qos: .utility)
 
     private var lastRequestAt: Date?
     private var memoryCache: [String: CacheEntry] = [:]
     private var diskEntries: [String: CacheEntry] = [:]
     private var diskCacheLoaded = false
+    private var pendingPersistTask: Task<Void, Never>?
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -298,7 +302,7 @@ actor MusicBrainzService {
                          cacheKey: String,
                          disk: Bool,
                          accept: String = "application/json") async throws -> Data {
-        loadDiskCacheIfNeeded()
+        await loadDiskCacheIfNeeded()
         if let cached = validCacheEntry(cacheKey) {
             return cached
         }
@@ -319,11 +323,14 @@ actor MusicBrainzService {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw MusicBrainzError.network("HTTP \(code)")
         }
+        guard data.count <= maxResponseBytes else {
+            throw MusicBrainzError.network("ответ слишком большой")
+        }
 
         remember(cacheKey, data: data)
         if disk {
             diskEntries[cacheKey] = CacheEntry(date: Date(), data: data)
-            persistDiskCache()
+            scheduleDiskPersist()
         }
         return data
     }
@@ -352,18 +359,47 @@ actor MusicBrainzService {
         lastRequestAt = Date()
     }
 
-    private func loadDiskCacheIfNeeded() {
+    private func loadDiskCacheIfNeeded() async {
         guard !diskCacheLoaded else { return }
         diskCacheLoaded = true
-        guard let data = try? Data(contentsOf: cacheURL),
-              let decoded = try? JSONDecoder().decode([String: CacheEntry].self, from: data) else {
-            return
+        let url = cacheURL
+        let loaded = await withCheckedContinuation { continuation in
+            ioQueue.async {
+                let result = Self.readDiskEntries(from: url)
+                continuation.resume(returning: result)
+            }
         }
         let cutoff = Date().addingTimeInterval(-cacheRetention)
-        diskEntries = decoded.filter { $0.value.date >= cutoff }
+        diskEntries = loaded.filter { $0.value.date >= cutoff }
+        if diskEntries.count > maxDiskEntries {
+            diskEntries = Dictionary(uniqueKeysWithValues: diskEntries
+                .sorted { $0.value.date > $1.value.date }
+                .prefix(maxDiskEntries)
+                .map { ($0.key, $0.value) })
+        }
     }
 
-    private func persistDiskCache() {
+    private static func readDiskEntries(from url: URL) -> [String: CacheEntry] {
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([String: CacheEntry].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    /// Debounced disk persistence: repeated cache hits in a short window write
+    /// the file once, and the encoding runs off the actor on the I/O queue.
+    private func scheduleDiskPersist() {
+        pendingPersistTask?.cancel()
+        pendingPersistTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.performDiskPersist()
+        }
+    }
+
+    private func performDiskPersist() async {
+        let url = cacheURL
         let cutoff = Date().addingTimeInterval(-cacheRetention)
         var entries = diskEntries.filter { $0.value.date >= cutoff }
         if entries.count > maxDiskEntries {
@@ -373,10 +409,13 @@ actor MusicBrainzService {
                 .map { ($0.key, $0.value) })
         }
         diskEntries = entries
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(),
-                                                 withIntermediateDirectories: true)
-        try? data.write(to: cacheURL, options: .atomic)
+        let snapshot = entries
+        ioQueue.async {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     static func decodeSearch(_ data: Data) throws -> [MusicBrainzRelease] {

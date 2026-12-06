@@ -685,11 +685,11 @@ final class Library: ObservableObject {
         }.map(\.id))
     }
 
-    /// Writes tags to the file and updates the library entry.
+    /// Updates the library entry after tags were written to the file elsewhere
+    /// (e.g. on a background queue). Performs no file I/O itself.
     @discardableResult
-    func applyTags(_ edit: TagEdit, to trackID: UUID) throws -> Track? {
+    func applyMetadata(_ edit: TagEdit, to trackID: UUID) -> Track? {
         guard let index = tracks.firstIndex(where: { $0.id == trackID }) else { return nil }
-        try TagWriter.write(edit, to: tracks[index].url)
         tracks[index].title = edit.title
         tracks[index].artist = edit.artist
         tracks[index].album = edit.album

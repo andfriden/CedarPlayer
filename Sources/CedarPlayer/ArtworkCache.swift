@@ -32,13 +32,14 @@ final class ArtworkCache {
     }
 
     /// Stores an image and returns the key (nil if there is no data).
+    /// I/O and hashing happen on the private queue, off the caller's actor.
     @discardableResult
     func store(_ data: Data?) -> String? {
         guard let data, !data.isEmpty else { return nil }
         let key = Self.key(for: data)
-        let url = directory.appendingPathComponent(key)
-        if !FileManager.default.fileExists(atPath: url.path) {
-            queue.sync {
+        queue.sync {
+            let url = directory.appendingPathComponent(key)
+            if !FileManager.default.fileExists(atPath: url.path) {
                 try? data.write(to: url, options: .atomic)
             }
         }

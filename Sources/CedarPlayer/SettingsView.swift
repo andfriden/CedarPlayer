@@ -116,11 +116,11 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 52, alignment: .trailing)
                 }
-                Picker(L10n.string("Полоса перемотки"), selection: $playerSeekStyle) {
-                    Text(L10n.string("Прогресс")).tag("progress")
+                Picker(L10n.string("Что показывать в полосе перемотки"), selection: $playerSeekStyle) {
+                    Text(L10n.string("Прогресс-бар")).tag("progress")
                     Text(L10n.string("Волна")).tag("waveform")
                 }
-                Text(L10n.string("В режиме «Волна» волна выполняет роль полосы перемотки, обычный прогресс-бар скрывается."))
+                Text(L10n.string("При выборе «Волна» волна трека показывает позицию и служит полосой перемотки; прогресс-бар не показывается."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Toggle("Выравнивать громкость (ReplayGain)", isOn: $engine.isReplayGainEnabled)

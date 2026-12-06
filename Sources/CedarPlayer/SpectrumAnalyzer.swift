@@ -26,6 +26,8 @@ final class SpectrumAnalyzer {
     /// Called with ready values (0…1) for bars and peaks.
     var onUpdate: (([Float], [Float]) -> Void)?
 
+    private var lastUpdateAt = Date.distantPast
+
     init(fftSize: Int = 1024) {
         self.fftSize = fftSize
         self.log2n = vDSP_Length(log2(Float(fftSize)))
@@ -184,7 +186,16 @@ final class SpectrumAnalyzer {
                 let resultPeaks = peaks
                 lock.unlock()
 
+                // Throttle UI updates to ~30 fps: the FFT runs at the tap rate
+                // (typically 43 Hz for 1024 samples at 44.1 kHz), which would
+                // flood the main thread needlessly.
                 let handler = onUpdate
+                let now = Date()
+                lock.lock()
+                let shouldUpdate = now.timeIntervalSince(lastUpdateAt) >= 1.0 / 30.0
+                if shouldUpdate { lastUpdateAt = now }
+                lock.unlock()
+                guard shouldUpdate else { return }
                 DispatchQueue.main.async {
                     handler?(resultBands, resultPeaks)
                 }
