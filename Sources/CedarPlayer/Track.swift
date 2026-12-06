@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 import CoreMedia
 
-/// A user bookmark inside a track. Bookmarks live in the library JSON and
+/// A positional note inside a track. Bookmarks live in the library JSON and
 /// are removed together with the track.
 struct TrackBookmark: Identifiable, Codable, Hashable {
     let id: UUID
@@ -21,6 +21,24 @@ struct TrackBookmark: Identifiable, Codable, Hashable {
         self.position = position
         self.endPosition = endPosition
         self.createdAt = createdAt
+    }
+}
+
+/// A chapter inside a single file, read from MP4/M4B chapter atoms.
+struct TrackChapter: Identifiable, Codable, Hashable {
+    let id: UUID
+    var name: String
+    var start: TimeInterval
+    var end: TimeInterval?
+
+    init(id: UUID = UUID(),
+         name: String,
+         start: TimeInterval,
+         end: TimeInterval? = nil) {
+        self.id = id
+        self.name = name
+        self.start = start
+        self.end = end
     }
 }
 
@@ -50,6 +68,7 @@ struct Track: Identifiable, Hashable, Codable {
     var replayGainAlbumDB: Double?
     var replayGainAlbumPeak: Double?
     var bookmarks: [TrackBookmark] = []
+    var chapters: [TrackChapter] = []
     var cueStart: TimeInterval?
     var cueEnd: TimeInterval?
     /// File was missing on the last check; not written to JSON.
@@ -81,6 +100,7 @@ struct Track: Identifiable, Hashable, Codable {
         self.replayGainAlbumDB = nil
         self.replayGainAlbumPeak = nil
         self.bookmarks = []
+        self.chapters = []
         self.cueStart = nil
         self.cueEnd = nil
     }
@@ -310,6 +330,40 @@ enum MetadataReader {
             }
         }
 
+        // 3. Chapters: prefer the OS metadata, fall back to the `chpl` atom.
+        if ["mp4", "m4a", "m4b", "aac", "caf"].contains(url.pathExtension.lowercased()) {
+            let chapterGroups = asset.chapterMetadataGroups(withTitleLocale: Locale.current,
+                                                            containingItemsWithCommonKeys: nil)
+            if track.chapters.isEmpty, !chapterGroups.isEmpty {
+                var chapters: [TrackChapter] = []
+                for group in chapterGroups {
+                    var name = ""
+                    for item in group.items {
+                        if item.commonKey == .commonKeyTitle,
+                           let value = try? await item.load(.stringValue), !value.isEmpty {
+                            name = value
+                            break
+                        }
+                    }
+                    let start = CMTimeGetSeconds(group.timeRange.start)
+                    chapters.append(TrackChapter(name: name.isEmpty ? L10n.string("Глава") : name,
+                                                 start: max(0, start)))
+                }
+                track.chapters = chapters
+            }
+            if track.chapters.isEmpty,
+               let chapters = ChapterParser.readChapters(url: url),
+               !chapters.isEmpty {
+                track.chapters = chapters
+            }
+            if !track.chapters.isEmpty {
+                track.chapters = track.chapters.sorted { $0.start < $1.start }
+                for index in track.chapters.indices where index + 1 < track.chapters.count {
+                    track.chapters[index].end = track.chapters[index + 1].start
+                }
+            }
+        }
+
         if track.duration <= 0, let duration = try? await asset.load(.duration), duration.isValid {
             track.duration = CMTimeGetSeconds(duration)
         }
@@ -362,7 +416,7 @@ extension Track {
         case genre, year, composer, discNumber, rating
         case duration, sampleRate, bitDepth, channels, bitrate
         case addedAt, artwork, artworkID, replayGainDB, replayGainPeak
-        case replayGainAlbumDB, replayGainAlbumPeak, bookmarks, cueStart, cueEnd
+        case replayGainAlbumDB, replayGainAlbumPeak, bookmarks, chapters, cueStart, cueEnd
     }
 
     init(from decoder: Decoder) throws {
@@ -390,6 +444,7 @@ extension Track {
         replayGainAlbumDB = try container.decodeIfPresent(Double.self, forKey: .replayGainAlbumDB)
         replayGainAlbumPeak = try container.decodeIfPresent(Double.self, forKey: .replayGainAlbumPeak)
         bookmarks = try container.decodeIfPresent([TrackBookmark].self, forKey: .bookmarks) ?? []
+        chapters = try container.decodeIfPresent([TrackChapter].self, forKey: .chapters) ?? []
         cueStart = try container.decodeIfPresent(TimeInterval.self, forKey: .cueStart)
         cueEnd = try container.decodeIfPresent(TimeInterval.self, forKey: .cueEnd)
         artworkID = try container.decodeIfPresent(String.self, forKey: .artworkID)
@@ -431,6 +486,7 @@ extension Track {
         try container.encodeIfPresent(replayGainAlbumDB, forKey: .replayGainAlbumDB)
         try container.encodeIfPresent(replayGainAlbumPeak, forKey: .replayGainAlbumPeak)
         try container.encode(bookmarks, forKey: .bookmarks)
+        try container.encode(chapters, forKey: .chapters)
         try container.encodeIfPresent(cueStart, forKey: .cueStart)
         try container.encodeIfPresent(cueEnd, forKey: .cueEnd)
 

@@ -289,6 +289,7 @@ struct PlayerPane: View {
                 Spacer(minLength: 0)
                 loopButton
                 bookmarkMenu
+                chapterMenu
                 Text("-" + timeText(max(0, engine.duration - engine.position)))
             }
             .font(.system(size: 11, weight: .regular, design: .monospaced))
@@ -338,6 +339,29 @@ struct PlayerPane: View {
 
     private var bookmarks: [TrackBookmark] {
         engine.currentTrack?.bookmarks ?? []
+    }
+
+    @ViewBuilder
+    private var chapterMenu: some View {
+        let chapters = engine.currentTrack?.chapters ?? []
+        if !chapters.isEmpty {
+            Menu {
+                ForEach(chapters) { chapter in
+                    Button(chapter.name) {
+                        engine.seek(to: chapter.start)
+                    }
+                }
+            } label: {
+                Image(systemName: "list.bullet.rectangle")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Theme.Cyber.tertiaryText)
+                    .frame(width: 22, height: 14)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .help(L10n.string("Главы"))
+            .accessibilityLabel(L10n.string("Главы"))
+        }
     }
 
     private var bookmarkMenu: some View {

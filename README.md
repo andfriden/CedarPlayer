@@ -35,6 +35,8 @@ resources are not used.
   the new one enters; seeking, pausing and manual switching cancel the transition.
 - A–B repeat and named per-track bookmarks: seek to a bookmark, loop its
   fragment, rename it or delete it.
+- Chapters in MP4/M4B: chapter atoms (`chpl` and AVFoundation metadata) become
+  a chapter menu next to the time readout; choose a chapter to seek to it.
 - ReplayGain leveling with track or album mode: `REPLAYGAIN_TRACK_GAIN`/`PEAK`
   or `REPLAYGAIN_ALBUM_GAIN`/`PEAK` in FLAC and ID3 `TXXX`, with a separate gain
   node before the mixer. Album mode falls back to track tags; automatic boost
@@ -340,6 +342,7 @@ CedarPlayer/
     ├── RadioLogoLoader.swift     station logo lookup and download
     ├── IcyMetadataReader.swift   StreamTitle from an ICY stream
     ├── CueSheet.swift            CUE parser and segments
+    ├── ChapterParser.swift       MP4/M4B `chpl` chapter atoms
     ├── PlayerEngine.swift        AVAudioEngine, queue, segments, EQ, state
     ├── BiquadEQAudioUnit.swift   DSP equalizer on vDSP_biquadm
     ├── DSPState.swift            DSP settings model
@@ -460,6 +463,8 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
   приходит; перемотка, пауза и ручное переключение отменяют переход.
 - Повтор A–B и именованные закладки в треках: переход к закладке, повтор её
   фрагмента, переименование и удаление.
+- Главы в MP4/M4B: атомы глав (`chpl` и метаданные AVFoundation) превращаются
+  в меню глав рядом со временем; выбор главы перематывает к её началу.
 - Выравнивание громкости по ReplayGain: режимы «по трекам» и «по альбому»,
   `REPLAYGAIN_TRACK_GAIN`/`PEAK` и `REPLAYGAIN_ALBUM_GAIN`/`PEAK` во FLAC и
   `TXXX` в ID3, отдельный узел усиления перед микшером. В альбомном режиме
@@ -764,6 +769,7 @@ CedarPlayer/
     ├── RadioLogoLoader.swift     поиск и загрузка логотипа станции
     ├── IcyMetadataReader.swift   StreamTitle из ICY-потока
     ├── CueSheet.swift            парсер CUE и сегменты
+    ├── ChapterParser.swift       атомы глав `chpl` в MP4/M4B
     ├── PlayerEngine.swift        AVAudioEngine, очередь, сегменты, EQ, состояние
     ├── BiquadEQAudioUnit.swift   DSP-эквалайзер на vDSP_biquadm
     ├── DSPState.swift            модель настроек DSP
