@@ -8,7 +8,10 @@ final class EBU128MeterTests: XCTestCase {
     private func makeBuffer(amplitude: Float,
                             frequency: Double = 1_000,
                             seconds: Double = 4,
-                            channels: AVAudioChannelCount = 2) throws -> AVAudioPCMBuffer {
+                            channels: AVAudioChannelCount = 2,
+                            phase: Double = 0,
+                            frameCount: Int? = nil,
+                            startFrame: Int = 0) throws -> AVAudioPCMBuffer {
         let layoutTag: AudioChannelLayoutTag
         switch channels {
         case 1: layoutTag = kAudioChannelLayoutTag_Mono
@@ -21,14 +24,14 @@ final class EBU128MeterTests: XCTestCase {
                                                  sampleRate: sampleRate,
                                                  interleaved: false,
                                                  channelLayout: layout))
-        let frames = AVAudioFrameCount(sampleRate * seconds)
+        let frames = AVAudioFrameCount(frameCount ?? Int(sampleRate * seconds))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format,
                                                     frameCapacity: frames))
         buffer.frameLength = frames
         let data = try XCTUnwrap(buffer.floatChannelData)
         let omega = 2 * Double.pi * frequency / sampleRate
         for frame in 0..<Int(frames) {
-            let value = Float(sin(omega * Double(frame))) * amplitude
+            let value = Float(sin(omega * Double(frame + startFrame) + phase)) * amplitude
             for channel in 0..<Int(channels) {
                 data[channel][frame] = value
             }
@@ -39,11 +42,13 @@ final class EBU128MeterTests: XCTestCase {
     private func measure(amplitude: Float,
                          frequency: Double = 1_000,
                          seconds: Double = 4,
-                         channels: AVAudioChannelCount = 2) throws -> EBU128Measurement {
+                         channels: AVAudioChannelCount = 2,
+                         phase: Double = 0) throws -> EBU128Measurement {
         let buffer = try makeBuffer(amplitude: amplitude,
                                     frequency: frequency,
                                     seconds: seconds,
-                                    channels: channels)
+                                    channels: channels,
+                                    phase: phase)
         let meter = EBU128Meter(sampleRate: sampleRate,
                                 channelCount: Int(channels),
                                 weights: EBU128Meter.defaultWeights(Int(channels)))
@@ -58,6 +63,7 @@ final class EBU128MeterTests: XCTestCase {
         // around -20.7 LUFS with the K-weighting filter.
         XCTAssertEqual(loudness, -20.7, accuracy: 0.9)
         XCTAssertEqual(measurement.samplePeak, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(measurement.truePeak, 0.1, accuracy: 0.001)
         XCTAssertFalse(measurement.blockEnergies.isEmpty)
     }
 
@@ -71,6 +77,7 @@ final class EBU128MeterTests: XCTestCase {
         let measurement = try measure(amplitude: 0)
         XCTAssertNil(measurement.integratedLoudness)
         XCTAssertEqual(measurement.samplePeak, 0, accuracy: 0.0001)
+        XCTAssertEqual(measurement.truePeak, 0, accuracy: 0.0001)
     }
 
     func testMonoAndMultichannelRun() throws {
@@ -81,6 +88,44 @@ final class EBU128MeterTests: XCTestCase {
         let surround = try measure(amplitude: 0.1, channels: 6)
         XCTAssertNotNil(surround.integratedLoudness)
         XCTAssertGreaterThan(surround.samplePeak, 0)
+        XCTAssertGreaterThan(surround.truePeak, 0)
+    }
+
+    func testTruePeakFindsIntersamplePeak() throws {
+        // fs/4 with a 45° phase puts every sample at ±0.707 of the
+        // continuous sine's amplitude, hiding the true peak from sample
+        // peak detection.
+        let measurement = try measure(amplitude: 0.7,
+                                      frequency: sampleRate / 4,
+                                      seconds: 2,
+                                      channels: 1,
+                                      phase: .pi / 4)
+        XCTAssertLessThan(measurement.samplePeak, 0.51)
+        XCTAssertGreaterThan(measurement.truePeak, 0.68)
+        XCTAssertLessThan(measurement.truePeak, 0.72)
+    }
+
+    func testTruePeakIsStableAcrossBuffers() throws {
+        let frequency = sampleRate / 4
+        let full = try measure(amplitude: 0.7,
+                               frequency: frequency,
+                               seconds: 0.1,
+                               channels: 1,
+                               phase: .pi / 4)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: sampleRate,
+                                                 channels: 1))
+        let meter = EBU128Meter(sampleRate: sampleRate, channelCount: 1)
+        for start in stride(from: 0, to: 4_800, by: 1_200) {
+            let buffer = try makeBuffer(amplitude: 0.7,
+                                        frequency: frequency,
+                                        channels: 1,
+                                        phase: .pi / 4,
+                                        frameCount: 1_200,
+                                        startFrame: start)
+            XCTAssertEqual(buffer.format.channelCount, format.channelCount)
+            meter.process(buffer)
+        }
+        XCTAssertEqual(meter.measurement().truePeak, full.truePeak, accuracy: 0.0005)
     }
 
     func testAlbumMeasurementCombinesBlocks() throws {

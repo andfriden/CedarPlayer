@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Accelerate
 
 /// Result of an EBU R128 measurement. Block energies are kept so that
 /// several tracks can be combined into an album measurement without
@@ -7,6 +8,7 @@ import AVFoundation
 struct EBU128Measurement: Equatable {
     let blockEnergies: [Double]
     let samplePeak: Double
+    let truePeak: Double
     let duration: TimeInterval
 
     var integratedLoudness: Double? {
@@ -18,8 +20,8 @@ struct EBU128Measurement: Equatable {
 ///
 /// The meter applies K-weighting, accumulates 400 ms blocks with 75%
 /// overlap, and gates blocks at -70 LUFS and at -10 LU below the
-/// absolute-gated mean. It deliberately reports sample peak, matching
-/// the ReplayGain 2.0 tags written by common players.
+/// absolute-gated mean. Peak detection runs a 4× windowed-sinc
+/// oversampler so inter-sample peaks are included in ReplayGain tags.
 final class EBU128Meter {
     static let absoluteGate: Double = -70
     static let relativeGateOffset: Double = -10
@@ -55,6 +57,10 @@ final class EBU128Meter {
     private var framesSeen = 0
     private var blockEnergies: [Double] = []
     private var samplePeak: Double = 0
+    private var truePeak: Double = 0
+    private let truePeakFilters: [[Float]]
+    private let truePeakHistoryCount: Int
+    private var truePeakHistory: [[Float]]
 
     init(sampleRate: Double, channelCount: Int, weights: [Double]? = nil) {
         precondition(sampleRate > 0, "sample rate must be positive")
@@ -69,6 +75,12 @@ final class EBU128Meter {
         self.shelf = Array(repeating: coefficients.shelf, count: channelCount)
         self.highpass = Array(repeating: coefficients.highpass, count: channelCount)
         self.ring = Array(repeating: 0, count: blockFrames)
+        let filters = Self.truePeakCoefficients()
+        self.truePeakFilters = filters
+        let historyCount = max(0, (filters.first?.count ?? 1) - 1)
+        self.truePeakHistoryCount = historyCount
+        self.truePeakHistory = Array(repeating: Array(repeating: 0, count: historyCount),
+                                     count: channelCount)
     }
 
     /// Processes a float PCM buffer. The buffer must be non-interleaved
@@ -79,6 +91,8 @@ final class EBU128Meter {
         guard frames > 0 else { return }
         let usableChannels = min(channels, Int(buffer.format.channelCount))
         guard usableChannels > 0 else { return }
+
+        processTruePeak(buffer, channelCount: usableChannels)
 
         for frame in 0..<frames {
             var energy = 0.0
@@ -101,7 +115,91 @@ final class EBU128Meter {
     func measurement() -> EBU128Measurement {
         EBU128Measurement(blockEnergies: blockEnergies,
                           samplePeak: samplePeak,
+                          truePeak: truePeak,
                           duration: Double(framesSeen) / sampleRate)
+    }
+
+    /// Runs the four polyphase FIRs over one buffer with vDSP. The input is
+    /// prefixed with the previous samples so peaks on buffer boundaries are
+    /// measured exactly like peaks inside a buffer.
+    private func processTruePeak(_ buffer: AVAudioPCMBuffer, channelCount: Int) {
+        guard let data = buffer.floatChannelData else { return }
+        let frames = Int(buffer.frameLength)
+        guard frames > 0,
+              let firstFilter = truePeakFilters.first,
+              !firstFilter.isEmpty else { return }
+
+        let taps = firstFilter.count
+        let historyCount = truePeakHistoryCount
+        let paddedCount = historyCount + frames
+        var padded = [Float](repeating: 0, count: paddedCount)
+        var output = [Float](repeating: 0, count: frames)
+
+        for channel in 0..<channelCount {
+            for index in 0..<historyCount {
+                padded[index] = truePeakHistory[channel][index]
+            }
+            padded.withUnsafeMutableBufferPointer { destination in
+                destination.baseAddress!.advanced(by: historyCount)
+                    .update(from: data[channel], count: frames)
+            }
+
+            for filter in truePeakFilters {
+                padded.withUnsafeBufferPointer { input in
+                    filter.withUnsafeBufferPointer { coefficients in
+                        output.withUnsafeMutableBufferPointer { result in
+                            vDSP_conv(input.baseAddress!, 1,
+                                      coefficients.baseAddress!, 1,
+                                      result.baseAddress!, 1,
+                                      vDSP_Length(frames),
+                                      vDSP_Length(taps))
+                        }
+                    }
+                }
+                var maximum: Float = 0
+                output.withUnsafeBufferPointer { result in
+                    vDSP_maxmgv(result.baseAddress!, 1, &maximum, vDSP_Length(frames))
+                }
+                if Double(maximum) > truePeak {
+                    truePeak = Double(maximum)
+                }
+            }
+
+            if historyCount > 0 {
+                truePeakHistory[channel] = Array(padded[(paddedCount - historyCount)..<paddedCount])
+            }
+        }
+    }
+
+    /// 4× windowed-sinc interpolation coefficients, 12 taps per phase.
+    /// Each phase is normalised to unity DC gain and reversed for vDSP's
+    /// correlation convention.
+    private static func truePeakCoefficients() -> [[Float]] {
+        let oversample = 4
+        let tapsPerPhase = 12
+        let total = oversample * tapsPerPhase
+        let cutoff = 0.5 / Double(oversample)
+        let center = Double(total - 1) / 2
+        var impulse = [Double](repeating: 0, count: total)
+        for index in 0..<total {
+            let offset = Double(index) - center
+            let sinc = abs(offset) < 1e-12
+                ? 1
+                : sin(2 * Double.pi * cutoff * offset) / (Double.pi * offset)
+            let phase = 2 * Double.pi * Double(index) / Double(total - 1)
+            let window = 0.42 - 0.5 * cos(phase) + 0.08 * cos(2 * phase)
+            impulse[index] = sinc * window
+        }
+        return (0..<oversample).map { phase in
+            var coefficients = (0..<tapsPerPhase).map { tap in
+                impulse[phase + oversample * tap]
+            }
+            let sum = coefficients.reduce(0, +)
+            if abs(sum) > 1e-12 {
+                for index in coefficients.indices { coefficients[index] /= sum }
+            }
+            return coefficients.reversed().map(Float.init)
+        }
     }
 
     private func appendFrameEnergy(_ energy: Double) {

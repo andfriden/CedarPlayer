@@ -51,8 +51,9 @@ resources are not used.
   APIC artwork is preserved, audio data is not re-encoded, and writes are atomic.
 - ReplayGain scanner (pure Swift EBU R128): track, single-album and
   albums-by-tags modes, progress and cancellation; results are cached by file
-  URL and modification date. Writes FLAC/MP3 ReplayGain tags and preserves
-  other metadata.
+  URL and modification date. Peak detection uses 4× oversampling (true peak),
+  and the scanner writes FLAC/MP3 ReplayGain tags while preserving other
+  metadata.
 - Automatic artwork search on import (enabled in Settings): tracks without an
   image are looked up in iTunes/Deezer by album and artist, and the result is
   applied to every track in the album.
@@ -474,8 +475,8 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
   атомарная.
 - Сканер ReplayGain на чистом Swift (EBU R128): режимы «каждый трек», «один
   альбом» и «альбомы по тегам», прогресс и отмена; результаты кэшируются по
-  URL и дате изменения файла. Пишет RG-теги во FLAC/MP3, сохраняя остальные
-  метаданные.
+  URL и дате изменения файла. Пик измеряется с 4-кратным оверсэмплингом
+  (true peak), RG-теги пишутся во FLAC/MP3, остальные метаданные сохраняются.
 - Автопоиск обложек при импорте (включается в настройках): для треков без
   картинки запрос уходит в iTunes/Deezer по альбому и исполнителю, результат
   применяется ко всем трекам альбома.

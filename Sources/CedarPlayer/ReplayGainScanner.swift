@@ -31,7 +31,7 @@ private struct ReplayGainCacheEntry: Codable {
 }
 
 private struct ReplayGainCacheFile: Codable {
-    var version: Int = 1
+    var version: Int = 2
     var tracks: [String: ReplayGainCacheEntry] = [:]
 }
 
@@ -143,7 +143,7 @@ final class ReplayGainScanner: ObservableObject {
             } else {
                 let combined = group.tracks.flatMap { measurements[$0.id]?.blockEnergies ?? [] }
                 albumLoudness = EBU128Meter.integratedLoudness(from: combined)
-                albumPeak = group.tracks.compactMap { measurements[$0.id]?.samplePeak }.max()
+                albumPeak = group.tracks.compactMap { measurements[$0.id]?.truePeak }.max()
             }
             let albumTags = ReplayGainTags(
                 trackGainDB: nil,
@@ -156,7 +156,7 @@ final class ReplayGainScanner: ObservableObject {
                 guard let measurement = measurements[track.id] else { continue }
                 let values = ReplayGainTags(
                     trackGainDB: measurement.integratedLoudness.map(ReplayGain.gainDB(forLoudness:)),
-                    trackPeak: measurement.samplePeak,
+                    trackPeak: measurement.truePeak,
                     albumGainDB: albumTags.albumGainDB,
                     albumPeak: albumTags.albumPeak
                 )
@@ -191,7 +191,7 @@ final class ReplayGainScanner: ObservableObject {
     private static func loadCache(from url: URL) -> ReplayGainCacheFile {
         guard let data = try? Data(contentsOf: url),
               let file = try? JSONDecoder().decode(ReplayGainCacheFile.self, from: data),
-              file.version == 1 else {
+              file.version == 2 else {
             return ReplayGainCacheFile()
         }
         return file
