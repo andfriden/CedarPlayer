@@ -13,6 +13,7 @@ struct LyricsView: View {
     @State private var isEditing = false
     @State private var isDownloading = false
     @State private var isSearchingVariants = false
+    @State private var searchedTrackID: UUID?
     @State private var variants: [LyricsCandidate] = []
     @State private var showVariants = false
     @State private var parsedLines: [LRCLine] = []
@@ -77,7 +78,10 @@ struct LyricsView: View {
         .frame(minWidth: 460, minHeight: 420)
         .background(Theme.background)
         .onAppear { syncTrack() }
-        .onChange(of: engine.currentTrack?.id) { _ in syncTrack() }
+        .onChange(of: engine.currentTrack?.id) { _ in
+            searchedTrackID = nil
+            syncTrack()
+        }
         .onReceive(tick) { _ in
             if !isEditing { syncCurrentLine() }
         }
@@ -296,16 +300,23 @@ struct LyricsView: View {
 
     private func searchVariants() {
         guard let track = engine.currentTrack, !isSearchingVariants else { return }
+        let trackID = track.id
         let title = track.title
         let artist = track.artist.isEmpty ? track.albumArtist : track.artist
         let album = track.album
         isSearchingVariants = true
+        searchedTrackID = trackID
         status = L10n.string("Ищу варианты текста…")
         Task { @MainActor in
             do {
                 let result = try await LyricsService.shared.search(title: title,
                                                                    artist: artist,
                                                                    album: album)
+                // The user may have switched tracks while searching.
+                guard engine.currentTrack?.id == trackID else {
+                    isSearchingVariants = false
+                    return
+                }
                 variants = result
                 status = L10n.format("Найдено вариантов: %ld", result.count)
                 showVariants = true
@@ -318,6 +329,7 @@ struct LyricsView: View {
 
     private func apply(_ candidate: LyricsCandidate) {
         guard let track = engine.currentTrack,
+              track.id == searchedTrackID,
               let lyrics = candidate.lyrics,
               !lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         text = lyrics

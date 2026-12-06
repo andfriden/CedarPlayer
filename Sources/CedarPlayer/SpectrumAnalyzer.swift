@@ -19,6 +19,10 @@ final class SpectrumAnalyzer {
     private var peaks = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
     private let lock = NSLock()
 
+    /// Sliding mono accumulator so FFT works with arbitrary tap buffer sizes.
+    private var pending = [Float](repeating: 0, count: 1024)
+    private var pendingCount = 0
+
     /// Called with ready values (0…1) for bars and peaks.
     var onUpdate: (([Float], [Float]) -> Void)?
 
@@ -30,6 +34,7 @@ final class SpectrumAnalyzer {
                                   count: fftSize,
                                   isHalfWindow: false)
         self.fftSetup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2))
+        self.pending = [Float](repeating: 0, count: fftSize)
         rebuildBands()
     }
 
@@ -73,29 +78,50 @@ final class SpectrumAnalyzer {
 
     /// Processes an audio buffer. Keep this method light.
     func process(_ buffer: AVAudioPCMBuffer) {
-        guard let setup = fftSetup,
-              let channels = buffer.floatChannelData,
-              buffer.frameLength >= UInt32(fftSize) else { return }
-
-        lock.lock()
-        let ranges = binRanges
-        let sampleRate = self.sampleRate
-        lock.unlock()
-        guard !ranges.isEmpty else { return }
-
+        guard let channels = buffer.floatChannelData else { return }
         let frames = Int(buffer.frameLength)
-        let channelCount = Int(buffer.format.channelCount)
-        var samples = [Float](repeating: 0, count: fftSize)
+        guard frames > 0 else { return }
+        let channelCount = max(1, Int(buffer.format.channelCount))
 
-        // Mono mix of the first channels.
-        for frame in 0..<min(frames, fftSize) {
+        // Mono mix.
+        var mix = [Float](repeating: 0, count: frames)
+        for frame in 0..<frames {
             var sum: Float = 0
             for channel in 0..<channelCount {
                 sum += channels[channel][frame]
             }
-            samples[frame] = sum / Float(channelCount)
+            mix[frame] = sum / Float(channelCount)
         }
 
+        lock.lock()
+        var ready = false
+        if frames >= fftSize {
+            pending = Array(mix.suffix(fftSize))
+            pendingCount = fftSize
+            ready = true
+        } else {
+            let write = min(fftSize - pendingCount, frames)
+            for frame in 0..<write {
+                pending[pendingCount + frame] = mix[frame]
+            }
+            pendingCount += write
+            if pendingCount == fftSize { ready = true }
+        }
+        let samples = ready ? Array(pending) : nil
+        if ready { pendingCount = 0 }
+        lock.unlock()
+
+        guard let samples else { return }
+        analyze(samples: samples,
+                tapFrames: frames,
+                tapRate: Float(buffer.format.sampleRate))
+    }
+
+    private func analyze(samples: [Float],
+                         tapFrames: Int,
+                         tapRate: Float) {
+        guard let setup = fftSetup else { return }
+        var samples = samples
         vDSP.multiply(samples, window, result: &samples)
 
         var real = [Float](repeating: 0, count: fftSize / 2)
@@ -112,9 +138,12 @@ final class SpectrumAnalyzer {
                 var magnitudes = [Float](repeating: 0, count: fftSize / 2)
                 vDSP_zvabs(&split, 1, &magnitudes, 1, vDSP_Length(fftSize / 2))
 
-                var scale = Float(2) / Float(fftSize)
+                let scale = Float(2) / Float(fftSize)
                 vDSP.multiply(magnitudes, [Float](repeating: scale, count: magnitudes.count), result: &magnitudes)
-                scale = 0
+
+                lock.lock()
+                let ranges = binRanges
+                lock.unlock()
 
                 var newBands = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
                 for (index, range) in ranges.enumerated() {
@@ -132,7 +161,7 @@ final class SpectrumAnalyzer {
                 }
 
                 // Time-based ballistics: ~5 ms attack, ~90 ms decay, peaks hold longer.
-                let dt = Float(buffer.frameLength) / max(1, Float(buffer.format.sampleRate))
+                let dt = Float(tapFrames) / max(1, tapRate)
                 let attack = 1 - exp(-dt / 0.005)
                 let release = 1 - exp(-dt / 0.09)
                 lock.lock()
@@ -147,7 +176,6 @@ final class SpectrumAnalyzer {
                 let resultPeaks = peaks
                 lock.unlock()
 
-                _ = sampleRate
                 let handler = onUpdate
                 DispatchQueue.main.async {
                     handler?(resultBands, resultPeaks)
@@ -160,6 +188,8 @@ final class SpectrumAnalyzer {
         lock.lock()
         smoothed = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
         peaks = [Float](repeating: 0, count: SpectrumAnalyzer.bandCount)
+        pending = [Float](repeating: 0, count: fftSize)
+        pendingCount = 0
         lock.unlock()
     }
 }
