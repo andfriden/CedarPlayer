@@ -24,8 +24,12 @@ final class SpectrumAnalyzerTests: XCTestCase {
     func testAccumulatesAcrossSmallTapBuffers() async throws {
         let analyzer = SpectrumAnalyzer(fftSize: 1024)
         let counter = Counter()
+        let expectation = expectation(description: "band update")
         await MainActor.run {
-            analyzer.onUpdate = { _, _ in counter.increment() }
+            analyzer.onUpdate = { _, _ in
+                counter.increment()
+                expectation.fulfill()
+            }
         }
 
         // Feed 512-frame buffers (smaller than the 1024 FFT window).
@@ -35,6 +39,7 @@ final class SpectrumAnalyzerTests: XCTestCase {
         }
 
         // After buffering 1024+ samples a band update should have fired.
+        await fulfillment(of: [expectation], timeout: 2)
         XCTAssertGreaterThan(counter.value, 0, "arena: spectrum never updated")
     }
 
