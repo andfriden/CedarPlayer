@@ -439,3 +439,6 @@
 "Не удалось сопоставить треки с релизом." = "Could Not Match Tracks to the Release.";
 "Поиск метаданных и обложек в MusicBrainz и Cover Art Archive. Запросы ограничены одним в секунду, результаты кэшируются." = "Metadata and artwork lookup in MusicBrainz and the Cover Art Archive. Requests are limited to one per second; results are cached.";
 "%ld треков" = "%ld tracks";
+
+"Переименовать закладку" = "Rename Bookmark";
+"Название закладки" = "Bookmark Name";

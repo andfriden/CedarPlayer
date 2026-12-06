@@ -33,6 +33,8 @@ resources are not used.
   next track overlaps the current one (2 / 4 / 6 s, off by default). During the
   crossfade levels are recalculated at 30 Hz, the old track leaves linearly and
   the new one enters; seeking, pausing and manual switching cancel the transition.
+- A–B repeat and named per-track bookmarks: seek to a bookmark, loop its
+  fragment, rename it or delete it.
 - ReplayGain leveling with track or album mode: `REPLAYGAIN_TRACK_GAIN`/`PEAK`
   or `REPLAYGAIN_ALBUM_GAIN`/`PEAK` in FLAC and ID3 `TXXX`, with a separate gain
   node before the mixer. Album mode falls back to track tags; automatic boost
@@ -456,6 +458,8 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
   трек входит с наложением (2 / 4 / 6 с, по умолчанию выключен). Во время
   кроссфейда уровни пересчитываются на 30 Гц, старый трек уходит линейно, новый
   приходит; перемотка, пауза и ручное переключение отменяют переход.
+- Повтор A–B и именованные закладки в треках: переход к закладке, повтор её
+  фрагмента, переименование и удаление.
 - Выравнивание громкости по ReplayGain: режимы «по трекам» и «по альбому»,
   `REPLAYGAIN_TRACK_GAIN`/`PEAK` и `REPLAYGAIN_ALBUM_GAIN`/`PEAK` во FLAC и
   `TXXX` в ID3, отдельный узел усиления перед микшером. В альбомном режиме

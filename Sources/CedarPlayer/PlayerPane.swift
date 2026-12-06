@@ -10,6 +10,8 @@ struct PlayerPane: View {
     @AppStorage("showPlaylist") private var showPlaylist = true
     @Environment(\.openWindow) private var openWindow
     @State private var coverTrack: Track?
+    @State private var renamingBookmark: TrackBookmark?
+    @State private var bookmarkName = ""
 
     private let artworkSize: CGFloat = 100
 
@@ -38,6 +40,16 @@ struct PlayerPane: View {
             CoverPickerSheet(track: track)
                 .environmentObject(library)
                 .environmentObject(engine)
+        }
+        .alert(L10n.string("Переименовать закладку"),
+               isPresented: Binding(get: { renamingBookmark != nil },
+                                    set: { if !$0 { renamingBookmark = nil } })) {
+            TextField(L10n.string("Название закладки"), text: $bookmarkName)
+            Button(L10n.string("Сохранить")) { renameBookmark() }
+            Button(L10n.string("Отмена"), role: .cancel) {
+                renamingBookmark = nil
+                bookmarkName = ""
+            }
         }
     }
 
@@ -344,6 +356,9 @@ struct PlayerPane: View {
                                 engine.setPlaybackLoop(start: bookmark.position, end: end)
                             }
                         }
+                        Button(L10n.string("Переименовать…")) {
+                            beginRename(bookmark)
+                        }
                         Button(L10n.string("Удалить"), role: .destructive) {
                             deleteBookmark(bookmark)
                         }
@@ -381,6 +396,25 @@ struct PlayerPane: View {
         guard let track = engine.currentTrack,
               let updated = library.removeBookmark(bookmark.id, from: track.id) else { return }
         engine.syncCurrentTrack(with: updated)
+    }
+
+    private func beginRename(_ bookmark: TrackBookmark) {
+        bookmarkName = bookmark.name
+        renamingBookmark = bookmark
+    }
+
+    private func renameBookmark() {
+        guard let track = engine.currentTrack,
+              let bookmark = renamingBookmark,
+              let updated = library.renameBookmark(bookmark.id,
+                                                   in: track.id,
+                                                   to: bookmarkName) else {
+            renamingBookmark = nil
+            return
+        }
+        engine.syncCurrentTrack(with: updated)
+        renamingBookmark = nil
+        bookmarkName = ""
     }
 
     private var progressFraction: Double {
