@@ -376,6 +376,9 @@ enum TagWriter {
         do {
             try build(output)
             try output.close()
+            // Flush to disk before the atomic swap so a crash right after the
+            // rename cannot leave a file with stale audio data and new tags.
+            try openTempAndSync(temp)
             _ = try FileManager.default.replaceItemAt(url, withItemAt: temp,
                                                        backupItemName: nil,
                                                        options: [])
@@ -383,6 +386,17 @@ enum TagWriter {
             try? output.close()
             try? FileManager.default.removeItem(at: temp)
             throw error
+        }
+    }
+
+    /// Opens the temp file read-write and fsyncs it so the data reaches disk
+    /// before the atomic rename.
+    private static func openTempAndSync(_ url: URL) throws {
+        let descriptor = open(url.path, O_RDWR)
+        guard descriptor >= 0 else { throw TagWriteError.corrupt(L10n.string("не удалось синхронизировать файл")) }
+        defer { close(descriptor) }
+        guard fsync(descriptor) == 0 else {
+            throw TagWriteError.corrupt(L10n.string("не удалось синхронизировать файл"))
         }
     }
 

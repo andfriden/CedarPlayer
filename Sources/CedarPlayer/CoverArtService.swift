@@ -165,6 +165,7 @@ actor CoverArtService {
 
     private func download(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url)
+        request.timeoutInterval = 12
         request.setValue("CedarPlayer/1.0 (https://github.com/andfriden/CedarPlayer)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {

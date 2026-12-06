@@ -16,6 +16,20 @@ struct CueSheet {
         var performer: String
         var start: TimeInterval
         var end: TimeInterval?
+        /// Audio file this TRACK block points to (multi-FILE CUEs).
+        var fileURL: URL
+    }
+
+    /// Unique audio files referenced by the sheet, in order.
+    var audioFiles: [URL] {
+        var seen = Set<String>()
+        var result: [URL] = []
+        for track in tracks {
+            let url = track.fileURL != fileURL ? track.fileURL : fileURL
+            let path = url.standardizedFileURL.path
+            if seen.insert(path).inserted { result.append(url) }
+        }
+        return result
     }
 }
 
@@ -26,10 +40,11 @@ enum CueParser {
                 ?? String(contentsOf: url, encoding: .isoLatin1) else { return nil }
 
         var sheet: CueSheet?
-        var current: CueSheet.CueTrackEntry?
         var globalTitle = ""
         var globalPerformer = ""
-        var pendingFile: String?
+        var multiFile = false
+        var current: CueSheet.CueTrackEntry?
+        var currentFileURL: URL?
 
         func finishTrack() {
             guard var track = current else { return }
@@ -54,14 +69,27 @@ enum CueParser {
                     if key == "GENRE" { sheet?.genre = value }
                 }
             case "FILE":
+                finishTrack()
                 guard let name = arguments.first else { break }
                 let audioURL = url.deletingLastPathComponent().appendingPathComponent(name)
-                pendingFile = audioURL.path
-                sheet = CueSheet(fileURL: audioURL)
+                if let existing = sheet, existing.tracks.isEmpty == false, existing.fileURL != audioURL {
+                    multiFile = true
+                }
+                if sheet == nil {
+                    sheet = CueSheet(fileURL: audioURL)
+                } else if multiFile {
+                    // Multiple FILE blocks: keep the first sheet, but switch
+                    // the pending file so later FILE blocks are not lost.
+                    currentFileURL = audioURL
+                } else {
+                    sheet?.fileURL = audioURL
+                }
             case "TRACK":
                 finishTrack()
                 let number = Int(arguments.first ?? "") ?? 0
-                current = CueSheet.CueTrackEntry(number: number, title: "", performer: "", start: 0, end: nil)
+                let fileURL = currentFileURL ?? sheet?.fileURL ?? url.deletingLastPathComponent()
+                current = CueSheet.CueTrackEntry(number: number, title: "", performer: "",
+                                                 start: 0, end: nil, fileURL: fileURL)
             case "TITLE":
                 let value = arguments.joined(separator: " ")
                 if current != nil { current?.title = value } else { globalTitle = value }
@@ -81,17 +109,23 @@ enum CueParser {
         finishTrack()
 
         guard var result = sheet, !result.tracks.isEmpty else { return nil }
-        result.title = globalTitle
-        result.performer = globalPerformer
-        if result.album.isEmpty { result.album = globalTitle }
 
-        // Each track lasts until the next one starts.
+        // Restore the global TITLE / PERFORMER from the first FILE block's sheet.
+        if result.title.isEmpty {
+            result.title = globalTitle
+        }
+        if result.album.isEmpty { result.album = globalTitle }
+        if result.performer.isEmpty { result.performer = globalPerformer }
+
+        // Each track lasts until the next track of the same file starts.
+        // The last track of a file keeps end == nil (library fills the file duration).
         for index in result.tracks.indices {
-            if index + 1 < result.tracks.count {
-                result.tracks[index].end = result.tracks[index + 1].start
+            let currentFile = result.tracks[index].fileURL.standardizedFileURL.path
+            if let next = result.tracks[index...].dropFirst()
+                .first(where: { $0.fileURL.standardizedFileURL.path == currentFile }) {
+                result.tracks[index].end = next.start
             }
         }
-        _ = pendingFile
         return result
     }
 

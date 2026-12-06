@@ -532,20 +532,22 @@ struct PlaylistPane: View {
         .help(track.extendedInfoText)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(index + 1). \(track.displayTitle), \(track.displayArtist), \(track.timeText)")
-        .onTapGesture {
-            searchFocused = false
-            select(track, index: index)
-            listFocused = true
-        }
-        .onTapGesture(count: 2) {
-            guard !track.isMissing else {
-                library.presentReplacePanel(for: track)
-                return
+        .singleDoubleTap(
+            onSingle: {
+                searchFocused = false
+                select(track, index: index)
+                listFocused = true
+            },
+            onDouble: {
+                guard !track.isMissing else {
+                    library.presentReplacePanel(for: track)
+                    return
+                }
+                let list = tracks
+                guard let start = list.firstIndex(where: { $0.id == track.id }) else { return }
+                engine.setQueue(list, startAt: start)
             }
-            let list = tracks
-            guard let start = list.firstIndex(where: { $0.id == track.id }) else { return }
-            engine.setQueue(list, startAt: start)
-        }
+        )
         .modifier(TrackReorderDrop(
             enabled: !isSnapshot,
             trackID: track.id,

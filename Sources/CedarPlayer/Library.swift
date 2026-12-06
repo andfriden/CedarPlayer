@@ -145,23 +145,37 @@ final class Library: ObservableObject {
         saveWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            let store = Store(tracks: self.tracks,
-                              playlists: self.playlists,
-                              stations: self.stations,
-                              watchFolders: self.watchFolders.map(\.path),
-                              smartCollections: self.smartCollections)
-            guard let data = try? JSONEncoder().encode(store) else { return }
-            try? data.write(to: Self.storeURL, options: .atomic)
-
-            var keys = Set(self.tracks.compactMap { $0.artworkID })
-            keys.formUnion(self.stations.compactMap { $0.logoID })
-            for track in self.tracks where track.artworkID == nil {
-                if let key = ArtworkCache.shared.store(track.artwork) { keys.insert(key) }
+            // Snapshot on the main actor so the JSON never mixes state from
+            // two different moments; serialization happens off the main thread.
+            Task { @MainActor in
+                let store = Store(tracks: self.tracks,
+                                  playlists: self.playlists,
+                                  stations: self.stations,
+                                  watchFolders: self.watchFolders.map(\.path),
+                                  smartCollections: self.smartCollections)
+                let payload = try? JSONEncoder().encode(store)
+                let artworkKeys = self.artworkKeysToKeep(store: store)
+                let writeURL = Self.storeURL
+                Task.detached(priority: .utility) {
+                    guard let payload else { return }
+                    try? payload.write(to: writeURL, options: .atomic)
+                    ArtworkCache.shared.prune(keeping: artworkKeys)
+                }
             }
-            ArtworkCache.shared.prune(keeping: keys)
         }
         saveWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    /// Collects artwork keys still referenced by tracks and stations.
+    /// Runs on the main actor.
+    private func artworkKeysToKeep(store: Store) -> Set<String> {
+        var keys = Set(store.tracks.compactMap { $0.artworkID })
+        keys.formUnion((store.stations ?? []).compactMap { $0.logoID })
+        for track in store.tracks where track.artworkID == nil {
+            if let key = ArtworkCache.shared.store(track.artwork) { keys.insert(key) }
+        }
+        return keys
     }
 
     // MARK: List
@@ -487,15 +501,29 @@ final class Library: ObservableObject {
                 cueFailures += 1
                 continue
             }
-            guard fm.fileExists(atPath: sheet.fileURL.path) else {
+            guard let firstFile = sheet.tracks.first?.fileURL,
+                  !firstFile.path.isEmpty else {
                 cueFailures += 1
                 continue
             }
-            referencedAudio.insert(sheet.fileURL.standardizedFileURL.path)
-            let metadata = await MetadataReader.read(url: sheet.fileURL)
+            // Multi-FILE CUEs: every referenced audio file is imported as
+            // segment tracks and removed from the regular-file walk.
+            var metadataByFile: [String: Track] = [:]
+            for audioFile in sheet.audioFiles {
+                guard fm.fileExists(atPath: audioFile.path) else {
+                    cueFailures += 1
+                    continue
+                }
+                referencedAudio.insert(audioFile.standardizedFileURL.path)
+                metadataByFile[audioFile.standardizedFileURL.path] = await MetadataReader.read(url: audioFile)
+            }
 
             for entry in sheet.tracks {
-                var track = Track(url: sheet.fileURL)
+                guard let metadata = metadataByFile[entry.fileURL.standardizedFileURL.path] else {
+                    cueFailures += 1
+                    continue
+                }
+                var track = Track(url: entry.fileURL)
                 track.title = entry.title.isEmpty ? L10n.format("Трек %ld", entry.number) : entry.title
                 track.artist = entry.performer.isEmpty ? sheet.performer : entry.performer
                 track.album = sheet.title

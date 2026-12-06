@@ -383,6 +383,11 @@ enum MetadataReader {
         if track.artwork == nil {
             track.artwork = TagReader.folderArtwork(for: url)
         }
+        // Cache the artwork bytes right away so later library saves do not
+        // recompute the SHA-256 and write the file on every keystroke.
+        if let art = track.artwork, track.artworkID == nil {
+            track.artworkID = ArtworkCache.shared.store(art)
+        }
 
         let ext = url.pathExtension.lowercased()
         if ["dsf", "dff"].contains(ext), let probe = DoPTrack.probe(url: url) {

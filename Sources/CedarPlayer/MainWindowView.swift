@@ -194,6 +194,8 @@ struct MainWindowView: View {
         window.standardWindowButton(.miniaturizeButton)?.isHidden = false
         window.standardWindowButton(.zoomButton)?.isHidden = false
         window.backgroundColor = NSColor(Theme.Cyber.background)
+        // Let macOS restore the user's size and position between launches.
+        window.setFrameAutosaveName("CedarMain")
     }
 
     private func forceDesignSize(_ window: NSWindow) {
@@ -207,11 +209,14 @@ struct MainWindowView: View {
         let frame = window.frame
         let top = frame.maxY
         var target = frame
-        target.size.width = Theme.Layout.width
+
+        // Width is user-resizable: only override it for screenshot runs.
+        // A CEDAR_SHOT_WIDTH override wins, otherwise keep the restored frame.
         if let raw = ProcessInfo.processInfo.environment["CEDAR_SHOT_WIDTH"],
            let requested = Double(raw), requested >= Theme.Layout.minWidth {
             target.size.width = requested
         }
+
         target.size.height = targetHeight
         target.origin.y = top - targetHeight
         window.setFrame(target, display: true, animate: false)

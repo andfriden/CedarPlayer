@@ -1343,6 +1343,11 @@ final class PlayerEngine: ObservableObject {
         crossfadeTimer = nil
         crossfadeState = nil
 
+        // Bump the token so the outgoing track's completion callback — which may
+        // already be queued on the main actor — no longer matches and cannot
+        // trigger a second handleTrackEnd/next transition.
+        generation += 1
+
         let old = activeNode
         old?.stop()
         old?.volume = 0

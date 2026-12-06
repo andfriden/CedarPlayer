@@ -443,12 +443,14 @@ struct ContentView: View {
                                 isSelected: selection.contains(track.id)
                             )
                             .contentShape(Rectangle())
-                            .onTapGesture {
-                                select(track, index: index)
-                            }
-                            .onTapGesture(count: 2) {
-                                startPlayback(from: index)
-                            }
+                            .singleDoubleTap(
+                                onSingle: {
+                                    select(track, index: index)
+                                },
+                                onDouble: {
+                                    startPlayback(from: index)
+                                }
+                            )
                             .onDrag {
                                 NSItemProvider(object: track.id.uuidString as NSString)
                             }
@@ -514,8 +516,10 @@ struct ContentView: View {
                               spacing: 18) {
                         ForEach(albums) { album in
                             LiveAlbumCard(album: album)
-                            .onTapGesture(count: 2) { play(album: album) }
-                            .onTapGesture { openAlbum = album }
+                            .singleDoubleTap(
+                                onSingle: { openAlbum = album },
+                                onDouble: { play(album: album) }
+                            )
                             .contextMenu {
                                 Button("Воспроизвести") { play(album: album) }
                                 Menu("Добавить в плейлист") {

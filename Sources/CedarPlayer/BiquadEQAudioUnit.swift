@@ -97,8 +97,13 @@ final class BiquadEQAudioUnit: AUAudioUnit {
     }
 
     func setEnabled(_ enabled: Bool) {
-        guard enabled != isEnabled else { return }
+        configLock.lock()
+        guard enabled != isEnabled else {
+            configLock.unlock()
+            return
+        }
         isEnabled = enabled
+        configLock.unlock()
         rebuildCoefficients()
     }
 
@@ -122,7 +127,7 @@ final class BiquadEQAudioUnit: AUAudioUnit {
         configLock.lock()
         if let setup { vDSP_biquadm_DestroySetup(setup) }
         setupChannels = max(1, channels)
-        let coefficients = makeCoefficients(sampleRate: sampleRate, channels: setupChannels)
+        let coefficients = makeCoefficientsLocked(sampleRate: sampleRate, channels: setupChannels)
         var mutable = coefficients
         setup = mutable.withUnsafeMutableBufferPointer { buffer in
             vDSP_biquadm_CreateSetup(buffer.baseAddress!, vDSP_Length(BiquadEQAudioUnit.sectionCount),
@@ -135,7 +140,8 @@ final class BiquadEQAudioUnit: AUAudioUnit {
         configLock.lock()
         defer { configLock.unlock() }
         guard let setup else { return }
-        let coefficients = makeCoefficients(sampleRate: sampleRate, channels: setupChannels)
+        // Coefficient reads must see a consistent snapshot of the EQ state.
+        let coefficients = makeCoefficientsLocked(sampleRate: sampleRate, channels: setupChannels)
         var mutable = coefficients
         mutable.withUnsafeMutableBufferPointer { buffer in
             vDSP_biquadm_SetCoefficientsDouble(setup, buffer.baseAddress!,
@@ -145,12 +151,22 @@ final class BiquadEQAudioUnit: AUAudioUnit {
         }
     }
 
+    /// Builds coefficients; the caller must hold `configLock`.
+    private func makeCoefficientsLocked(sampleRate: Double, channels: Int) -> [Double] {
+        makeCoefficients(sampleRate: sampleRate, channels: channels,
+                         enabled: isEnabled, gains: gains, frequencies: frequencies,
+                         quality: quality, dsp: dsp)
+    }
+
     /// Coefficients in order: section → channel → (b0, b1, b2, a1, a2), a0 = 1.
-    private func makeCoefficients(sampleRate: Double, channels: Int) -> [Double] {
+    /// Pure function; the caller supplies a consistent snapshot of EQ state.
+    private func makeCoefficients(sampleRate: Double, channels: Int,
+                                  enabled: Bool, gains: [Double], frequencies: [Double],
+                                  quality: Double, dsp: BiquadDSPConfiguration) -> [Double] {
         let count = BiquadEQAudioUnit.sectionCount * channels * 5
         var result = [Double](repeating: 0, count: count)
         for section in 0..<BiquadEQAudioUnit.bandCount {
-            let gain = isEnabled ? gains[section] : 0
+            let gain = enabled ? gains[section] : 0
             let frequency = min(frequencies[section], sampleRate * 0.45)
             let coefficients = Self.peakingCoefficients(
                 gainDB: gain, frequency: frequency, sampleRate: sampleRate, q: quality
@@ -279,7 +295,21 @@ final class BiquadEQAudioUnit: AUAudioUnit {
             state.configLock.lock()
             let activeSetup = state.setup
             let activeChannels = state.setupChannels
+            let enabled = state.isEnabled
+            let preamp = state.preampLinear
+            let dsp = state.dsp
+            let stereoToMono = dsp.stereoToMono
+            let stereoWidth = dsp.stereoWidth
             state.configLock.unlock()
+
+            // Fast path: nothing to shape. The setup still contains identity
+            // coefficients when disabled, so skip the whole biquad cascade —
+            // otherwise vDSP_biquadm burns CPU on no-op sections per buffer.
+            let dspActive = dsp.lowPass.enabled || dsp.highPass.enabled ||
+                dsp.notch.enabled || dsp.dynamicBass || dsp.trebleEnhance
+            let width = stereoToMono ? 0 : max(0, min(2, stereoWidth))
+            let widthActive = stereoToMono || abs(width - 1) > 0.001
+            if !enabled, !dspActive, !widthActive, preamp == 1 { return noErr }
 
             guard let setup = activeSetup,
                   Int(outputData.pointee.mNumberBuffers) == activeChannels else { return noErr }
@@ -306,24 +336,13 @@ final class BiquadEQAudioUnit: AUAudioUnit {
                 }
             }
 
-            state.configLock.lock()
-            let enabled = state.isEnabled
-            var gain: Float = 1
-            if enabled { gain = state.preampLinear }
-            state.configLock.unlock()
-
+            var gain = enabled ? preamp : 1
             if enabled, gain != 1 {
                 for pointer in outputs {
                     vDSP_vsmul(pointer, 1, &gain, pointer, 1, vDSP_Length(frameCount))
                 }
             }
 
-            state.configLock.lock()
-            let stereoToMono = state.dsp.stereoToMono
-            let stereoWidth = state.dsp.stereoWidth
-            state.configLock.unlock()
-
-            let width = stereoToMono ? 0 : max(0, min(2, stereoWidth))
             if channelCount >= 2, stereoToMono || abs(width - 1) > 0.001 {
                 let left = outputs[0]
                 let right = outputs[1]

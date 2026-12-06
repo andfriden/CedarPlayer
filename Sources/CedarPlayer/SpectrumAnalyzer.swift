@@ -93,28 +93,36 @@ final class SpectrumAnalyzer {
             mix[frame] = sum / Float(channelCount)
         }
 
+        // Snapshot the accumulator under the lock so reset()/configure() never
+        // race with the audio thread. The FFT runs on a private copy.
         lock.lock()
-        var ready = false
-        if frames >= fftSize {
-            pending = Array(mix.suffix(fftSize))
-            pendingCount = fftSize
-            ready = true
-        } else {
-            let write = min(fftSize - pendingCount, frames)
-            for frame in 0..<write {
-                pending[pendingCount + frame] = mix[frame]
-            }
-            pendingCount += write
-            if pendingCount == fftSize { ready = true }
+        let ready = accumulate(mix, frames: frames)
+        guard ready else {
+            lock.unlock()
+            return
         }
-        let samples = ready ? Array(pending) : nil
-        if ready { pendingCount = 0 }
+        let samples = pending
+        pendingCount = 0
         lock.unlock()
 
-        guard let samples else { return }
         analyze(samples: samples,
                 tapFrames: frames,
                 tapRate: Float(buffer.format.sampleRate))
+    }
+
+    /// Appends frames to the mono accumulator. Caller holds `lock`.
+    private func accumulate(_ mix: [Float], frames: Int) -> Bool {
+        if frames >= fftSize {
+            pending = Array(mix.suffix(fftSize))
+            pendingCount = fftSize
+            return true
+        }
+        let write = min(fftSize - pendingCount, frames)
+        for frame in 0..<write {
+            pending[pendingCount + frame] = mix[frame]
+        }
+        pendingCount += write
+        return pendingCount == fftSize
     }
 
     private func analyze(samples: [Float],

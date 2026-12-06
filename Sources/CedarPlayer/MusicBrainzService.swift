@@ -310,6 +310,7 @@ actor MusicBrainzService {
 
         try await waitForRateLimit()
         var request = URLRequest(url: url)
+        request.timeoutInterval = 15
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(accept, forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
