@@ -19,7 +19,7 @@ struct CedarPlayerApp: App {
     @Environment(\.openWindow) private var openWindow
 
     init() {
-        if let path = Self.selfTestPath() {
+        if let path = Self.argumentValue("--selftest") {
             Self.runSelfTest(path: path)
         }
         if CommandLine.arguments.contains("--eqdump") {
@@ -263,13 +263,6 @@ struct CedarPlayerApp: App {
         return args[index + 1]
     }
 
-    /// Headless engine check: `CedarPlayer --selftest /path/file.wav`
-    private static func selfTestPath() -> String? {
-        let args = CommandLine.arguments
-        guard let index = args.firstIndex(of: "--selftest"), args.count > index + 1 else { return nil }
-        return args[index + 1]
-    }
-
     @MainActor
     private static func runImportTest(paths: [String]) -> Never {
         let library = Library()
@@ -291,10 +284,24 @@ struct CedarPlayerApp: App {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
         // Let the library persist state and wait for automatic artwork search.
-        let wait: TimeInterval = ProcessInfo.processInfo.environment["CEDAR_WAIT_IMPORT"] != nil ? 8 : 1.0
+        let wait: TimeInterval = ProcessInfo.processInfo.environment["CEDAR_WAIT_IMPORT"] != nil
+            ? Self.importArtworkWait
+            : Self.importSettleDelay
         RunLoop.main.run(until: Date().addingTimeInterval(wait))
         exit(0)
     }
+
+    /// --import: how long to wait for async artwork downloads when the caller
+    /// has explicitly asked for it (CEDAR_WAIT_IMPORT=1).
+    private static let importArtworkWait: TimeInterval = 8
+    /// --import: idle settle time after import to let the library persist.
+    private static let importSettleDelay: TimeInterval = 1.0
+
+    /// Headless tests that start playback wait this long before sampling the
+    /// engine state; long enough for the audio queue to actually start.
+    private static let playbackSettleDelay: TimeInterval = 1.2
+    /// --playlist-import: settle time for the library to persist the playlist.
+    private static let playlistSettleDelay: TimeInterval = 1.0
 
     // MARK: Large library benchmark
 
@@ -317,31 +324,55 @@ struct CedarPlayerApp: App {
         playlist.trackIDs = tracks.prefix(playlistSize).map(\.id)
         library.playlists = [playlist]
 
-        func measure(_ name: String, iterations: Int, _ body: () -> Int) {
+        func measure(_ name: String, iterations: Int, _ body: () -> Int) -> Double {
             _ = body()
             let start = Date()
             var sink = 0
             for _ in 0..<iterations { sink &+= body() }
             let ms = Date().timeIntervalSince(start) / Double(iterations) * 1000
             print(String(format: "BENCH %@ avg=%.2f ms sink=%d", name, ms, sink))
+            return ms
         }
 
         print("BENCH tracks=\(count) playlist=\(playlistSize)")
-        measure("visibleTracks", iterations: 20) { library.visibleTracks.count }
-        measure("playlistTracks", iterations: 20) { library.tracks(in: playlist).count }
-        measure("sortedPlaylistQuery", iterations: 20) {
+        // Regression gates: a jump above these averages means the library hot
+        // path regressed, and CI fails loudly instead of printing a number.
+        struct Gate {
+            let name: String
+            let limitMs: Double
+        }
+        let gates: [Gate] = [
+            Gate(name: "visibleTracks", limitMs: 0.5),
+            Gate(name: "playlistTracks", limitMs: 1.0),
+            Gate(name: "sortedPlaylistQuery", limitMs: 5.0),
+            Gate(name: "querySearchCold", limitMs: 5.0)
+        ]
+        var failedGates: [String] = []
+        var results: [String: Double] = [:]
+        results["visibleTracks"] = measure("visibleTracks", iterations: 20) { library.visibleTracks.count }
+        results["playlistTracks"] = measure("playlistTracks", iterations: 20) { library.tracks(in: playlist).count }
+        results["sortedPlaylistQuery"] = measure("sortedPlaylistQuery", iterations: 20) {
             let list = library.tracks(in: playlist).sorted {
                 $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
             }
             return list.count
         }
         var searchCounter = 0
-        measure("querySearchCold", iterations: 20) {
+        results["querySearchCold"] = measure("querySearchCold", iterations: 20) {
             searchCounter += 1
             return library.query(filterID: "all",
                                  search: "Track \(searchCounter)",
                                  sortKey: .title,
                                  ascending: true).tracks.count
+        }
+        for gate in gates {
+            if let value = results[gate.name], value > gate.limitMs {
+                failedGates.append("\(gate.name)=\(String(format: "%.2f", value))ms (limit \(gate.limitMs)ms)")
+            }
+        }
+        if !failedGates.isEmpty {
+            print("BENCH FAILED: \(failedGates.joined(separator: ", "))")
+            exit(1)
         }
         exit(0)
     }
@@ -527,38 +558,41 @@ struct CedarPlayerApp: App {
 
         let libraryURL = support.appendingPathComponent("library.json")
         var artworkIDs = Set<String>()
-        if let data = try? Data(contentsOf: libraryURL),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let tracks = json["tracks"] as? [[String: Any]] ?? []
-            let playlists = json["playlists"] as? [[String: Any]] ?? []
-            let stations = json["stations"] as? [[String: Any]] ?? []
-            let folders = json["watchFolders"] as? [String] ?? []
-            let urls: [URL] = tracks.compactMap { ($0["url"] as? String).flatMap { URL(string: $0) } }
-            let missingURLs = urls.filter { !fm.fileExists(atPath: $0.path) }
-            let offlineVolumes = Set(missingURLs.compactMap { url -> String? in
-                let parts = url.pathComponents
-                guard parts.count > 2, parts[1] == "Volumes" else { return nil }
-                let root = "/Volumes/\(parts[2])"
-                return fm.fileExists(atPath: root) ? nil : root
-            })
-            let missingOnMounted = missingURLs.filter { url in
-                !offlineVolumes.contains { url.path.hasPrefix($0 + "/") }
-            }
-            let missing = missingURLs
-            for track in tracks {
-                if let key = track["artworkID"] as? String { artworkIDs.insert(key) }
-            }
-            print("DOCTOR library bytes=\(data.count) tracks=\(tracks.count) playlists=\(playlists.count) stations=\(stations.count) watch=\(folders.count)")
-            print("DOCTOR missingFiles=\(missing.count) offlineVolumes=\(offlineVolumes.sorted().joined(separator: ","))")
-            let missingWatch = folders.filter { !fm.fileExists(atPath: $0) }
-            if !missingWatch.isEmpty { print("DOCTOR missingWatchFolders=\(missingWatch.count)") }
-            if !missingOnMounted.isEmpty {
-                print("DOCTOR missingOnMounted=\(missingOnMounted.count)")
+        // Reuse the real Codable schema instead of hand-rolled JSONSerialization,
+        // so a schema change cannot silently break the diagnostic.
+        if let data = try? Data(contentsOf: libraryURL) {
+            if let libraryFile = try? JSONDecoder().decode(Library.LibraryFile.self, from: data) {
+                let tracks = libraryFile.tracks
+                let playlists = libraryFile.playlists ?? []
+                let stations = libraryFile.stations ?? []
+                let folders = libraryFile.watchFolders ?? []
+                let urls: [URL] = tracks.map(\.url)
+                let missingURLs = urls.filter { !fm.fileExists(atPath: $0.path) }
+                let offlineVolumes = Set(missingURLs.compactMap { url -> String? in
+                    let parts = url.pathComponents
+                    guard parts.count > 2, parts[1] == "Volumes" else { return nil }
+                    let root = "/Volumes/\(parts[2])"
+                    return fm.fileExists(atPath: root) ? nil : root
+                })
+                let missingOnMounted = missingURLs.filter { url in
+                    !offlineVolumes.contains { url.path.hasPrefix($0 + "/") }
+                }
+                let missing = missingURLs
+                for track in tracks {
+                    if let key = track.artworkID { artworkIDs.insert(key) }
+                }
+                print("DOCTOR library bytes=\(data.count) tracks=\(tracks.count) playlists=\(playlists.count) stations=\(stations.count) watch=\(folders.count)")
+                print("DOCTOR missingFiles=\(missing.count) offlineVolumes=\(offlineVolumes.sorted().joined(separator: ","))")
+                let missingWatch = folders.filter { !fm.fileExists(atPath: $0) }
+                if !missingWatch.isEmpty { print("DOCTOR missingWatchFolders=\(missingWatch.count)") }
+                if !missingOnMounted.isEmpty {
+                    print("DOCTOR missingOnMounted=\(missingOnMounted.count)")
+                    problems += 1
+                }
+            } else {
+                print("DOCTOR library corrupt")
                 problems += 1
             }
-        } else if fm.fileExists(atPath: libraryURL.path) {
-            print("DOCTOR library corrupt")
-            problems += 1
         } else {
             print("DOCTOR library absent (пустая библиотека)")
         }
@@ -567,6 +601,9 @@ struct CedarPlayerApp: App {
         let files = (try? fm.contentsOfDirectory(at: artworkDir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
         let size = files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         let orphan = files.map(\.lastPathComponent).filter { !artworkIDs.contains($0) }
+        if !orphan.isEmpty {
+            print("DOCTOR hint: \(orphan.count) orphaned artwork file(s); run --clean-artwork")
+        }
         print("DOCTOR artwork files=\(files.count) bytes=\(size) orphan=\(orphan.count)")
 
         let defaults = UserDefaults.standard
@@ -602,7 +639,7 @@ struct CedarPlayerApp: App {
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+        RunLoop.main.run(until: Date().addingTimeInterval(Self.playlistSettleDelay))
         exit(0)
     }
 
@@ -709,6 +746,20 @@ struct CedarPlayerApp: App {
         if let style = ProcessInfo.processInfo.environment["CEDAR_RENDER_STYLE"] {
             UserDefaults.standard.set(style, forKey: "meterStyle")
         }
+
+        // Render-scoped defaults: restore the developer's previous settings
+        // after the process exits so CEDAR_RENDER_STYLE does not leak into
+        // the real preferences.
+        let defaults = UserDefaults.standard
+        let styleKey = "meterStyle"
+        let previousStyle = defaults.string(forKey: styleKey)
+        defer {
+            if let previousStyle {
+                defaults.set(previousStyle, forKey: styleKey)
+            } else {
+                defaults.removeObject(forKey: styleKey)
+            }
+        }
         return (engine, library)
     }
 
@@ -772,9 +823,8 @@ struct CedarPlayerApp: App {
             for _ in 0..<64 {
                 store.append(Array(repeating: Float.random(in: 0...1), count: SpectrumAnalyzer.bandCount))
             }
-            let spectrogram = SpectrogramView()
+            let spectrogram = SpectrogramView(store: store)
                 .environmentObject(engine)
-                .environmentObject(store)
                 .preferredColorScheme(scheme)
                 .frame(width: 680, height: 420)
             guard let cg = renderImage(spectrogram) else { return false }
@@ -850,7 +900,7 @@ struct CedarPlayerApp: App {
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        RunLoop.main.run(until: Date().addingTimeInterval(Self.playbackSettleDelay))
         let updated = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
         print(String(format: "NP playing elapsed=%.2f rate=%.1f state=%d",
                      (updated[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double) ?? -1,
@@ -875,7 +925,7 @@ struct CedarPlayerApp: App {
 
         let engine = PlayerEngine()
         engine.setQueue([track], startAt: 0)
-        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        RunLoop.main.run(until: Date().addingTimeInterval(Self.playbackSettleDelay))
         print(String(format: "SEGMENT %02d title=%@ duration=%.2f position=%.2f playing=%@ error=%@",
                      entry.number, entry.title, engine.duration, engine.position,
                      engine.isPlaying ? "yes" : "no", engine.errorMessage ?? "none"))
@@ -901,7 +951,7 @@ struct CedarPlayerApp: App {
         report.append("duration=\(String(format: "%.2f", engine.duration))")
         report.append("error=\(engine.errorMessage ?? "none")")
         engine.play()
-        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        RunLoop.main.run(until: Date().addingTimeInterval(Self.playbackSettleDelay))
         report.append("playing=\(engine.isPlaying)")
         report.append("position=\(String(format: "%.2f", engine.position))")
         report.append("spectrumMax=\(String(format: "%.3f", engine.spectrum.max() ?? 0))")
@@ -1191,15 +1241,34 @@ struct CedarPlayerApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private weak var engine: PlayerEngine?
-    private weak var library: Library?
+    // Strong references: the App scene's @StateObjects outlive any window, so
+    // weak refs would still be valid after the last window closed — but at cold
+    // launch application(_:open:) can arrive before configure() runs, and weak
+    // refs would drop the event right after. Strong refs + a pending URL queue
+    // make file-open work even when no window has appeared yet.
+    private var engine: PlayerEngine?
+    private var library: Library?
+    private var pendingOpenURLs: [URL] = []
 
     func configure(library: Library, engine: PlayerEngine) {
         self.library = library
         self.engine = engine
+        if !pendingOpenURLs.isEmpty {
+            let urls = pendingOpenURLs
+            pendingOpenURLs = []
+            open(urls)
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        guard library != nil, engine != nil else {
+            pendingOpenURLs.append(contentsOf: urls)
+            return
+        }
+        open(urls)
+    }
+
+    private func open(_ urls: [URL]) {
         guard let library, let engine else { return }
         Task { @MainActor in
             let imported = await library.importFiles(urls)
@@ -1234,14 +1303,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor @objc private func dockShowPlayer() {
         NSApp.activate(ignoringOtherApps: true)
-        for window in NSApp.windows
-        where window.identifier?.rawValue.contains("main-AppWindow") == true {
+        // The window title is user-facing and stable, unlike SwiftUI's
+        // internal "main-AppWindow" identifier.
+        if let window = NSApp.windows.first(where: { $0.title == "Cedar Player" }) {
             window.makeKeyAndOrderFront(nil)
+        } else {
+            NSApp.windows.first?.makeKeyAndOrderFront(nil)
         }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Library persists with a debounced async save; flush the pending state
+        // before quitting so the very last edits survive Cmd+Q.
+        guard let library else { return .terminateNow }
+        library.flush()
+        return .terminateNow
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

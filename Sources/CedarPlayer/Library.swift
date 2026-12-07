@@ -99,6 +99,17 @@ final class Library: ObservableObject {
         var smartCollections: [SmartCollection]?
     }
 
+    /// Public Codable mirror of the on-disk library used by `--doctor`.
+    /// Kept in sync with `Store`; the diagnostic decodes through the real
+    /// schema instead of parsing JSON by hand.
+    struct LibraryFile: Codable {
+        var tracks: [Track]
+        var playlists: [Playlist]?
+        var stations: [RadioStation]?
+        var watchFolders: [String]?
+        var smartCollections: [SmartCollection]?
+    }
+
     private var isTestInstance = false
 
     /// Test instance: does not read or write the working library.
@@ -165,6 +176,26 @@ final class Library: ObservableObject {
         }
         saveWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    /// Synchronously persists the current state to disk on the caller's actor.
+    /// Used before termination so a pending debounced save cannot lose the
+    /// last changes; never called from the hot path.
+    func flush() {
+        guard !isTestInstance else { return }
+        saveWorkItem?.cancel()
+        saveWorkItem = nil
+        let store = Store(tracks: tracks,
+                          playlists: playlists,
+                          stations: stations,
+                          watchFolders: watchFolders.map(\.path),
+                          smartCollections: smartCollections)
+        guard let payload = try? JSONEncoder().encode(store) else { return }
+        do {
+            try payload.write(to: Self.storeURL, options: .atomic)
+        } catch {
+            // Best effort on quit; the next launch reverts to the last good save.
+        }
     }
 
     /// Collects artwork keys still referenced by tracks and stations.
