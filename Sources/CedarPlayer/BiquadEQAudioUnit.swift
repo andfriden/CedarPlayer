@@ -218,6 +218,7 @@ final class BiquadEQAudioUnit: AUAudioUnit {
     private static func peakingCoefficients(gainDB: Double, frequency: Double,
                                             sampleRate: Double, q: Double)
         -> (Double, Double, Double, Double, Double) {
+        let q = max(q, 0.1)
         let a = pow(10, gainDB / 40)
         let w0 = 2 * Double.pi * frequency / sampleRate
         let alpha = sin(w0) / (2 * q)

@@ -22,7 +22,15 @@ final class SpectrogramStore: ObservableObject {
 /// Waterfall spectrogram fed by the playback spectrum analyzer.
 struct SpectrogramView: View {
     @EnvironmentObject private var engine: PlayerEngine
-    @StateObject private var store = SpectrogramStore()
+    @StateObject private var store: SpectrogramStore
+
+    init(store: SpectrogramStore? = nil) {
+        if let store {
+            _store = StateObject(wrappedValue: store)
+        } else {
+            _store = StateObject(wrappedValue: SpectrogramStore())
+        }
+    }
 
     var body: some View {
         Canvas { context, size in

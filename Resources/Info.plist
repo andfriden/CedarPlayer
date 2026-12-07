@@ -33,8 +33,6 @@
     <string>NSApplication</string>
     <key>NSSupportsAutomaticTermination</key>
     <false/>
-    <key>NSHumanReadableCopyright</key>
-    <string>Учебный проект. Код собственный.</string>
     <key>UTImportedTypeDeclarations</key>
     <array>
         <dict>

@@ -276,6 +276,7 @@ struct CedarPlayerApp: App {
         let urls = paths.map { URL(fileURLWithPath: $0) }
         let semaphore = DispatchSemaphore(value: 0)
         Task { @MainActor in
+            defer { semaphore.signal() }
             let imported = await library.importFiles(urls)
             print("IMPORT count=\(imported.count) status=\(library.statusMessage ?? "-")")
             for track in imported {
@@ -285,7 +286,6 @@ struct CedarPlayerApp: App {
                              track.cueEnd.map { String(format: "%.2f", $0) } ?? "-",
                              track.duration, track.artwork?.count ?? 0, track.qualityText))
             }
-            semaphore.signal()
         }
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
@@ -584,6 +584,7 @@ struct CedarPlayerApp: App {
         }
         let semaphore = DispatchSemaphore(value: 0)
         Task { @MainActor in
+            defer { semaphore.signal() }
             let library = Library()
             let playlist = library.createPlaylist(named: name)
             let imported = await library.importFiles([URL(fileURLWithPath: path)], into: playlist.id)
@@ -597,7 +598,6 @@ struct CedarPlayerApp: App {
             library.searchText = ""
 
             print("PLAYLIST name=\(name) imported=\(imported.count) inPlaylist=\(inPlaylist) all=\(library.tracks.count) secondUnderSearch=\(inSecond)")
-            semaphore.signal()
         }
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
@@ -610,6 +610,7 @@ struct CedarPlayerApp: App {
     private static func runCoverTest(artist: String, album: String) -> Never {
         let semaphore = DispatchSemaphore(value: 0)
         Task {
+            defer { semaphore.signal() }
             do {
                 let candidates = try await CoverArtService.shared.search(artist: artist, album: album)
                 print("COVER count=\(candidates.count)")
@@ -619,7 +620,6 @@ struct CedarPlayerApp: App {
             } catch {
                 print("COVER failed: \(error.localizedDescription)")
             }
-            semaphore.signal()
         }
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
@@ -627,8 +627,11 @@ struct CedarPlayerApp: App {
         exit(0)
     }
 
-    /// Renders the UI to PNG offscreen (for layout checks).
+    /// Renders a single UI variant to PNG offscreen (for layout checks).
     /// Requires CEDAR_LIBRARY_DIR to avoid touching the working library.
+    /// Selects the variant with CEDAR_RENDER_VU / CEDAR_RENDER_EQ /
+    /// CEDAR_RENDER_MINI / CEDAR_RENDER_SPECTROGRAM; without any of these the
+    /// combined player + playlist window is rendered.
     private static func runRenderUITest(path: String) -> Never {
         guard ProcessInfo.processInfo.environment["CEDAR_LIBRARY_DIR"] != nil else {
             print("RENDER error: set CEDAR_LIBRARY_DIR")
@@ -646,134 +649,156 @@ struct CedarPlayerApp: App {
             NSAppearance.current = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua) ?? NSAppearance.current
         }
         Task { @MainActor in
-            let engine = PlayerEngine()
-            let library = Library()
-
-            let art = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/cover-test.png"))
-            var sample: [Track] = []
-            let names = ["Midnight City", "Reunion", "Wait", "Outro"]
-            for (index, name) in names.enumerated() {
-                var track = Track(url: URL(fileURLWithPath: "/tmp/cedar-ui-demo-\(index).flac"))
-                track.title = name
-                track.artist = "M83"
-                track.album = "Hurry Up, We're Dreaming"
-                track.duration = 243
-                track.artwork = art
-                sample.append(track)
-            }
-            if ProcessInfo.processInfo.environment["CEDAR_RENDER_MISSING"] != nil, sample.count > 1 {
-                sample[1].isMissing = true
-            }
-            let demoURL = URL(fileURLWithPath: "/tmp/cedar-render-demo.wav")
-            if !FileManager.default.fileExists(atPath: demoURL.path),
-               let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2),
-               let demoFile = try? AVAudioFile(forWriting: demoURL, settings: format.settings),
-               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100 * 2) {
-                buffer.frameLength = 44100 * 2
-                try? demoFile.write(from: buffer)
-            }
-            var current = Track(url: demoURL)
-            current.title = "Midnight City"
-            current.artist = "M83"
-            current.album = "Hurry Up, We're Dreaming"
-            current.sampleRate = 44100
-            current.bitDepth = 16
-            current.channels = 2
-            current.duration = 243
-            if ProcessInfo.processInfo.environment["CEDAR_RENDER_NO_ART"] == nil {
-                current.artwork = art
-            }
-            library.tracks = [current] + sample.dropFirst()
-            engine.setQueue([current], startAt: 0, autoplay: true)
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-
-            if let style = ProcessInfo.processInfo.environment["CEDAR_RENDER_STYLE"] {
-                UserDefaults.standard.set(style, forKey: "meterStyle")
-            }
-
-            if ProcessInfo.processInfo.environment["CEDAR_RENDER_VU"] != nil {
-                let vuEngine = PlayerEngine()
-                let vuView = AnalogVUMeterView(preview: VULevels(left: 0.88, right: 0.55,
-                                                                 peakLeft: 0.98, peakRight: 0.60))
-                    .environmentObject(vuEngine)
-                    .preferredColorScheme(scheme)
-                .frame(width: 520, height: 300)
-                let renderer = ImageRenderer(content: vuView)
-                renderer.scale = 2
-                if let cg = renderer.cgImage,
-                   let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
-                    try? png.write(to: URL(fileURLWithPath: path))
-                    print("render-ui vu: \(path)")
-                }
-                semaphore.signal()
-                return
-            }
-
-            if ProcessInfo.processInfo.environment["CEDAR_RENDER_EQ"] != nil {
-                let eqEngine = PlayerEngine()
-                eqEngine.apply(preset: PlayerEngine.presets[1])
-                let eqView = EqualizerView()
-                    .environmentObject(eqEngine)
-                    .preferredColorScheme(scheme)
-                .frame(width: 760, height: 540)
-                let renderer = ImageRenderer(content: eqView)
-                renderer.scale = 2
-                if let cg = renderer.cgImage,
-                   let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
-                    try? png.write(to: URL(fileURLWithPath: path))
-                    print("render-ui eq: \(path)")
-                }
-                semaphore.signal()
-                return
-            }
-
-            if ProcessInfo.processInfo.environment["CEDAR_RENDER_MINI"] != nil {
-                let mini = MiniPlayerView()
-                    .environmentObject(library)
-                    .environmentObject(engine)
-                    .preferredColorScheme(scheme)
-                .frame(width: 372, height: 96)
-                let renderer = ImageRenderer(content: mini)
-                renderer.scale = 2
-                if let cg = renderer.cgImage,
-                   let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
-                    try? png.write(to: URL(fileURLWithPath: path))
-                    print("render-ui mini: \(path)")
-                }
-                semaphore.signal()
-                return
-            }
-
-            let view = VStack(spacing: 0) {
-                PlayerPane()
-                Divider().overlay(Theme.separator)
-                PlaylistPane(scrolling: false)
-                    .frame(height: 299)
-            }
-            .environmentObject(library)
-            .environmentObject(engine)
-            .preferredColorScheme(scheme)
-                .frame(width: Theme.Layout.width, height: Theme.Layout.defaultHeight)
-            .background(Theme.background)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            guard let cgImage = renderer.cgImage else {
+            defer { semaphore.signal() }
+            let ok = await renderUIImage(path: path, scheme: scheme)
+            if !ok {
                 print("render-ui: не удалось отрисовать")
-                exit(1)
             }
-            let rep = NSBitmapImageRep(cgImage: cgImage)
-            guard let png = rep.representation(using: .png, properties: [:]) else {
-                print("render-ui: не удалось закодировать PNG")
-                exit(1)
-            }
-            try? png.write(to: URL(fileURLWithPath: path))
-            print("render-ui: \(path) \(cgImage.width)x\(cgImage.height)")
-            semaphore.signal()
         }
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
         exit(0)
+    }
+
+    /// Shared demo state for the offscreen renders: an engine with one playing
+    /// track and a small sample library (M83 demo tracks, artwork optional).
+    @MainActor
+    private static func renderUIDemoState() async -> (PlayerEngine, Library) {
+        let engine = PlayerEngine()
+        let library = Library()
+
+        let art = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/cover-test.png"))
+        var sample: [Track] = []
+        let names = ["Midnight City", "Reunion", "Wait", "Outro"]
+        for (index, name) in names.enumerated() {
+            var track = Track(url: URL(fileURLWithPath: "/tmp/cedar-ui-demo-\(index).flac"))
+            track.title = name
+            track.artist = "M83"
+            track.album = "Hurry Up, We're Dreaming"
+            track.duration = 243
+            track.artwork = art
+            sample.append(track)
+        }
+        if ProcessInfo.processInfo.environment["CEDAR_RENDER_MISSING"] != nil, sample.count > 1 {
+            sample[1].isMissing = true
+        }
+        let demoURL = URL(fileURLWithPath: "/tmp/cedar-render-demo.wav")
+        if !FileManager.default.fileExists(atPath: demoURL.path),
+           let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2),
+           let demoFile = try? AVAudioFile(forWriting: demoURL, settings: format.settings),
+           let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100 * 2) {
+            buffer.frameLength = 44100 * 2
+            try? demoFile.write(from: buffer)
+        }
+        var current = Track(url: demoURL)
+        current.title = "Midnight City"
+        current.artist = "M83"
+        current.album = "Hurry Up, We're Dreaming"
+        current.sampleRate = 44100
+        current.bitDepth = 16
+        current.channels = 2
+        current.duration = 243
+        if ProcessInfo.processInfo.environment["CEDAR_RENDER_NO_ART"] == nil {
+            current.artwork = art
+        }
+        library.tracks = [current] + sample.dropFirst()
+        engine.setQueue([current], startAt: 0, autoplay: true)
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+
+        if let style = ProcessInfo.processInfo.environment["CEDAR_RENDER_STYLE"] {
+            UserDefaults.standard.set(style, forKey: "meterStyle")
+        }
+        return (engine, library)
+    }
+
+    private static func renderImage(_ view: some View) -> CGImage? {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        return renderer.cgImage
+    }
+
+    private static func writePNG(_ image: CGImage, to path: String) {
+        guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
+
+    @MainActor
+    private static func renderUIImage(path: String, scheme: ColorScheme?) async -> Bool {
+        let environment = ProcessInfo.processInfo.environment
+
+        if environment["CEDAR_RENDER_VU"] != nil {
+            let vuEngine = PlayerEngine()
+            let vuView = AnalogVUMeterView(preview: VULevels(left: 0.88, right: 0.55,
+                                                             peakLeft: 0.98, peakRight: 0.60))
+                .environmentObject(vuEngine)
+                .preferredColorScheme(scheme)
+                .frame(width: 520, height: 300)
+            guard let cg = renderImage(vuView) else { return false }
+            writePNG(cg, to: path)
+            print("render-ui vu: \(path)")
+            return true
+        }
+
+        if environment["CEDAR_RENDER_EQ"] != nil {
+            let eqEngine = PlayerEngine()
+            eqEngine.apply(preset: PlayerEngine.presets[1])
+            let eqView = EqualizerView()
+                .environmentObject(eqEngine)
+                .preferredColorScheme(scheme)
+                .frame(width: 760, height: 540)
+            guard let cg = renderImage(eqView) else { return false }
+            writePNG(cg, to: path)
+            print("render-ui eq: \(path)")
+            return true
+        }
+
+        if environment["CEDAR_RENDER_MINI"] != nil {
+            let (engine, library) = await renderUIDemoState()
+            let mini = MiniPlayerView()
+                .environmentObject(library)
+                .environmentObject(engine)
+                .preferredColorScheme(scheme)
+                .frame(width: 372, height: 96)
+            guard let cg = renderImage(mini) else { return false }
+            writePNG(cg, to: path)
+            print("render-ui mini: \(path)")
+            return true
+        }
+
+        if environment["CEDAR_RENDER_SPECTROGRAM"] != nil {
+            let engine = PlayerEngine()
+            let store = SpectrogramStore()
+            for _ in 0..<64 {
+                store.append(Array(repeating: Float.random(in: 0...1), count: SpectrumAnalyzer.bandCount))
+            }
+            let spectrogram = SpectrogramView()
+                .environmentObject(engine)
+                .environmentObject(store)
+                .preferredColorScheme(scheme)
+                .frame(width: 680, height: 420)
+            guard let cg = renderImage(spectrogram) else { return false }
+            writePNG(cg, to: path)
+            print("render-ui spectrogram: \(path)")
+            return true
+        }
+
+        let (engine, library) = await renderUIDemoState()
+        let view = VStack(spacing: 0) {
+            PlayerPane()
+            Divider().overlay(Theme.separator)
+            PlaylistPane(scrolling: false)
+                .frame(height: 299)
+        }
+        .environmentObject(library)
+        .environmentObject(engine)
+        .preferredColorScheme(scheme)
+        .frame(width: Theme.Layout.width, height: Theme.Layout.defaultHeight)
+        .background(Theme.background)
+        guard let cgImage = renderImage(view) else { return false }
+        writePNG(cgImage, to: path)
+        print("render-ui: \(path) \(cgImage.width)x\(cgImage.height)")
+        return true
     }
 
     /// Album grouping check: import a folder and print the groups.
@@ -782,6 +807,7 @@ struct CedarPlayerApp: App {
         let url = URL(fileURLWithPath: path)
         let semaphore = DispatchSemaphore(value: 0)
         Task { @MainActor in
+            defer { semaphore.signal() }
             await library.importFiles([url])
             for album in AlbumGroup.group(library.tracks) {
                 print("ALBUM \(album.title) | \(album.artist) | tracks=\(album.tracks.count) | dur=\(Int(album.duration)) | art=\(album.artwork?.count ?? 0)")
@@ -789,7 +815,6 @@ struct CedarPlayerApp: App {
                     print("   \(track.trackNumber). \(track.displayTitle) — \(track.displayArtist)")
                 }
             }
-            semaphore.signal()
         }
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
@@ -803,6 +828,7 @@ struct CedarPlayerApp: App {
         let engine = PlayerEngine()
         let semaphore = DispatchSemaphore(value: 0)
         Task { @MainActor in
+            defer { semaphore.signal() }
             let track = await MetadataReader.read(url: url)
             engine.setQueue([track], startAt: 0, autoplay: false)
             NowPlayingService.shared.attach(engine)
@@ -820,7 +846,6 @@ struct CedarPlayerApp: App {
             print("NP state=\(MPNowPlayingInfoCenter.default().playbackState.rawValue) next=\(remote.nextTrackCommand.isEnabled) seek=\(remote.changePlaybackPositionCommand.isEnabled) toggle=\(remote.togglePlayPauseCommand.isEnabled)")
 
             engine.play()
-            semaphore.signal()
         }
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))

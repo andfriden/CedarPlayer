@@ -476,7 +476,8 @@ private func dsdIOProc(_ device: AudioObjectID,
     let copyFrames = context.playing ? min(frames, available) : 0
     if copyFrames > 0 {
         context.bytes.withUnsafeBytes { source in
-            memcpy(destination, source.baseAddress!.advanced(by: context.frameIndex * 6), copyFrames * 6)
+            guard let base = source.baseAddress else { return }
+            memcpy(destination, base.advanced(by: context.frameIndex * 6), copyFrames * 6)
         }
         context.frameIndex += copyFrames
         if context.frameIndex >= context.frameCount { context.finished = true }

@@ -196,6 +196,25 @@ final class CueParserTests: XCTestCase {
         XCTAssertEqual(sheet?.tracks[1].performer, "Guest")
         XCTAssertEqual(sheet?.fileURL.lastPathComponent, "album.flac")
     }
+
+    func testParsesISO8859_1Fallback() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        // "Café" in ISO-8859-1: the base Latin-1 byte sequence is invalid UTF-8,
+        // so the UTF-8 pass must fail and the parser must fall back.
+        let cue = directory.appendingPathComponent("latin1.cue")
+        var latin1 = Data()
+        latin1.append(Data("TITLE \"Caf".utf8))
+        latin1.append(0xE9)
+        latin1.append(Data("\"\nFILE \"album.flac\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"One\"\n    INDEX 01 00:00:00\n".utf8))
+        try latin1.write(to: cue)
+
+        let sheet = CueParser.parse(url: cue)
+        XCTAssertEqual(sheet?.tracks.count, 1)
+        XCTAssertEqual(sheet?.title, "Caf\u{00E9}")
+    }
 }
 
 final class LibraryKeyTests: XCTestCase {

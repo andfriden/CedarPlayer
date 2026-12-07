@@ -36,8 +36,8 @@ struct CueSheet {
 enum CueParser {
 
     static func parse(url: URL) -> CueSheet? {
-        guard let text = try? String(contentsOf: url, encoding: .utf8)
-                ?? String(contentsOf: url, encoding: .isoLatin1) else { return nil }
+        guard let text = (try? String(contentsOf: url, encoding: .utf8))
+                ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else { return nil }
 
         var sheet: CueSheet?
         var globalTitle = ""
