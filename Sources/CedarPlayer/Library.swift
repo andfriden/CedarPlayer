@@ -72,6 +72,11 @@ final class Library: ObservableObject {
     private var searchIndex: [UUID: String] = [:]
 
     private var saveWorkItem: DispatchWorkItem?
+    /// Set on the main actor whenever state changes; cleared when a snapshot is
+    /// encoded. `flush()` uses it to skip redundant work and to stay idempotent
+    /// when called from both `applicationShouldTerminate` and
+    /// `applicationWillTerminate`.
+    private var needsSave = false
     private let watcher = FolderWatcher()
     private var importTask: Task<Void, Never>?
     private var isRepairingArtwork = false
@@ -90,6 +95,9 @@ final class Library: ObservableObject {
 
     static var dataDirectory: URL { supportDirectory }
     private static var storeURL: URL { supportDirectory.appendingPathComponent("library.json") }
+    /// Serial writer: debounced saves and the synchronous quit flush go through
+    /// one queue, so a late async write can never overwrite a newer flush.
+    private static let storeQueue = DispatchQueue(label: "cedar.library.store", qos: .utility)
 
     private struct Store: Codable {
         var tracks: [Track]
@@ -153,12 +161,15 @@ final class Library: ObservableObject {
 
     private func scheduleSave() {
         guard !isTestInstance else { return }
+        needsSave = true
         saveWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             // Snapshot on the main actor so the JSON never mixes state from
             // two different moments; serialization happens off the main thread.
             Task { @MainActor in
+                // A flush may have persisted everything while this item was queued.
+                guard self.needsSave else { return }
                 let store = Store(tracks: self.tracks,
                                   playlists: self.playlists,
                                   stations: self.stations,
@@ -167,7 +178,8 @@ final class Library: ObservableObject {
                 let payload = try? JSONEncoder().encode(store)
                 let artworkKeys = self.artworkKeysToKeep(store: store)
                 let writeURL = Self.storeURL
-                Task.detached(priority: .utility) {
+                if payload != nil { self.needsSave = false }
+                Self.storeQueue.async {
                     guard let payload else { return }
                     try? payload.write(to: writeURL, options: .atomic)
                     ArtworkCache.shared.prune(keeping: artworkKeys)
@@ -180,9 +192,11 @@ final class Library: ObservableObject {
 
     /// Synchronously persists the current state to disk on the caller's actor.
     /// Used before termination so a pending debounced save cannot lose the
-    /// last changes; never called from the hot path.
+    /// last changes; never called from the hot path. Idempotent: repeated calls
+    /// (applicationShouldTerminate → applicationWillTerminate) write only while
+    /// state is unsaved, so the safety net costs nothing after a successful flush.
     func flush() {
-        guard !isTestInstance else { return }
+        guard !isTestInstance, needsSave else { return }
         saveWorkItem?.cancel()
         saveWorkItem = nil
         let store = Store(tracks: tracks,
@@ -191,11 +205,17 @@ final class Library: ObservableObject {
                           watchFolders: watchFolders.map(\.path),
                           smartCollections: smartCollections)
         guard let payload = try? JSONEncoder().encode(store) else { return }
-        do {
-            try payload.write(to: Self.storeURL, options: .atomic)
-        } catch {
-            // Best effort on quit; the next launch reverts to the last good save.
+        // Wait for any already enqueued write so this snapshot lands last.
+        var written = false
+        Self.storeQueue.sync {
+            do {
+                try payload.write(to: Self.storeURL, options: .atomic)
+                written = true
+            } catch {
+                // Best effort on quit; willTerminate retries while still dirty.
+            }
         }
+        if written { needsSave = false }
     }
 
     /// Collects artwork keys still referenced by tracks and stations.

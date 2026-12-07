@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import AVFoundation
 import MediaPlayer
+import Dispatch
 
 @main
 struct CedarPlayerApp: App {
@@ -301,6 +302,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var engine: PlayerEngine?
     private var library: Library?
     private var pendingOpenURLs: [URL] = []
+    /// Keeps the SIGTERM dispatch source alive; see `installSIGTERMHandler`.
+    private var sigtermSource: DispatchSourceSignal?
 
     func configure(library: Library, engine: PlayerEngine) {
         self.library = library
@@ -376,8 +379,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
     }
 
+    /// Safety net for termination paths that bypass `applicationShouldTerminate`.
+    /// `flush()` is idempotent: after a successful flush in `shouldTerminate`
+    /// this call writes nothing.
+    func applicationWillTerminate(_ notification: Notification) {
+        library?.flush()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        installSIGTERMHandler()
+    }
+
+    // MARK: SIGTERM
+
+    /// Catches `kill <pid>` so unsaved library state can be flushed before the
+    /// process exits. Force Quit and `kill -9` send SIGKILL, which cannot be
+    /// intercepted — nothing in-process can cover those.
+    private func installSIGTERMHandler() {
+        // The default disposition would terminate the process before the
+        // dispatch source runs; ignoring it lets the source deliver the event.
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(
+            signal: SIGTERM,
+            queue: DispatchQueue(label: "cedar.sigterm", qos: .userInitiated))
+        source.setEventHandler { [weak self] in
+            self?.handleSIGTERM()
+        }
+        source.resume()
+        sigtermSource = source
+    }
+
+    /// Runs on the signal queue — never inside a POSIX signal handler — so
+    /// calling Swift code is safe. The flush itself hops to the main actor with
+    /// a bounded wait: if the main thread is blocked, exit anyway.
+    private func handleSIGTERM() {
+        let deadline = DispatchTime.now() + .milliseconds(1500)
+        let semaphore = DispatchSemaphore(value: 0)
+        Task { @MainActor [weak self] in
+            self?.library?.flush()
+            semaphore.signal()
+        }
+        if semaphore.wait(timeout: deadline) == .timedOut {
+            FileHandle.standardError.write(Data("cedar: SIGTERM flush timed out\n".utf8))
+        }
+        // Preserve the conventional exit status of a SIGTERM-terminated process.
+        exit(128 + SIGTERM)
     }
 }
