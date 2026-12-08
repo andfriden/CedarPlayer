@@ -65,7 +65,8 @@ enum Theme {
         activePalette.map { Color(hex: $0.yellow) } ?? Color(hex: 0xE5B44A)
     }
     /// Test-only override for the main player window's fixed Cyber palette.
-    static var forcedDark: Bool?
+    /// Set only while rendering snapshots/UI images on the main thread.
+    nonisolated(unsafe) static var forcedDark: Bool?
 
     static let hover = Color(nsColor: NSColor(name: nil) { appearance in
         isDark(appearance) ? NSColor.white.withAlphaComponent(0.07)

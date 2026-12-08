@@ -615,20 +615,15 @@ struct ContentView: View {
 
     private func loadDroppedURLs(_ providers: [NSItemProvider], completion: @escaping ([URL]) -> Void) {
         let group = DispatchGroup()
-        var urls: [URL] = []
-        let lock = NSLock()
+        let urls = LockedBox<[URL]>([])
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             group.enter()
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                if let url {
-                    lock.lock()
-                    urls.append(url)
-                    lock.unlock()
-                }
+                if let url { urls.withLock { $0.append(url) } }
                 group.leave()
             }
         }
-        group.notify(queue: .main) { completion(urls) }
+        group.notify(queue: .main) { completion(urls.current) }
     }
 
     private func isDirectory(_ url: URL) -> Bool {
@@ -662,28 +657,20 @@ struct ContentView: View {
     private func handlePlaylistDrop(_ providers: [NSItemProvider], into playlistID: UUID) -> Bool {
         dropTargetPlaylist = nil
         let group = DispatchGroup()
-        var urls: [URL] = []
-        var ids: Set<UUID> = []
-        let lock = NSLock()
+        let dropped = LockedBox((urls: [URL](), ids: Set<UUID>()))
 
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 group.enter()
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    if let url {
-                        lock.lock()
-                        urls.append(url)
-                        lock.unlock()
-                    }
+                    if let url { dropped.withLock { $0.urls.append(url) } }
                     group.leave()
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) {
                 group.enter()
                 _ = provider.loadObject(ofClass: NSString.self) { value, _ in
                     if let string = value as? String, let id = UUID(uuidString: string) {
-                        lock.lock()
-                        ids.insert(id)
-                        lock.unlock()
+                        _ = dropped.withLock { $0.ids.insert(id) }
                     }
                     group.leave()
                 }
@@ -691,14 +678,15 @@ struct ContentView: View {
         }
 
         group.notify(queue: .main) {
-            if !ids.isEmpty {
-                library.add(ids, to: playlistID)
+            let snapshot = dropped.current
+            if !snapshot.ids.isEmpty {
+                library.add(snapshot.ids, to: playlistID)
                 if let playlist = library.playlist(with: playlistID) {
-                    library.statusMessage = L10n.format("Добавлено в «%@»: %ld", playlist.name, ids.count)
+                    library.statusMessage = L10n.format("Добавлено в «%@»: %ld", playlist.name, snapshot.ids.count)
                 }
             }
-            guard !urls.isEmpty else { return }
-            Task { @MainActor in await importDropped(urls, into: playlistID) }
+            guard !snapshot.urls.isEmpty else { return }
+            Task { @MainActor in await importDropped(snapshot.urls, into: playlistID) }
         }
         return true
     }

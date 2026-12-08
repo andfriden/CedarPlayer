@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reads StreamTitle from ICY stream metadata (second connection with Icy-MetaData: 1).
-final class IcyMetadataReader: NSObject {
+final class IcyMetadataReader: NSObject, @unchecked Sendable {
     private var session: URLSession?
     private var task: URLSessionDataTask?
     private var metaInterval = 0

@@ -37,17 +37,22 @@ enum L10n {
 
     static var locale: Locale { Locale(identifier: resolvedCode) }
 
-    private static let bundleCache = NSCache<NSString, Bundle>()
+    /// NSCache is thread-safe; the box satisfies strict concurrency.
+    private struct BundleCache: @unchecked Sendable {
+        let cache = NSCache<NSString, Bundle>()
+    }
+
+    private static let bundleCache = BundleCache()
 
     static var bundle: Bundle {
         let code = resolvedCode
-        if let cached = bundleCache.object(forKey: code as NSString) { return cached }
+        if let cached = bundleCache.cache.object(forKey: code as NSString) { return cached }
         guard let path = Bundle.main.path(forResource: code, ofType: "lproj"),
               let bundle = Bundle(path: path) else {
-            bundleCache.setObject(.main, forKey: code as NSString)
+            bundleCache.cache.setObject(.main, forKey: code as NSString)
             return .main
         }
-        bundleCache.setObject(bundle, forKey: code as NSString)
+        bundleCache.cache.setObject(bundle, forKey: code as NSString)
         return bundle
     }
 

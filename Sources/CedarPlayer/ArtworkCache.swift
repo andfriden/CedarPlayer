@@ -3,7 +3,9 @@ import AppKit
 import CryptoKit
 
 /// On-disk artwork cache: SHA-256 files; the library stores only the key.
-final class ArtworkCache {
+/// Thread-safe: all file access goes through the private serial queue and
+/// images live in NSCache, so the unchecked conformance is intentional.
+final class ArtworkCache: @unchecked Sendable {
 
     static let shared = ArtworkCache()
 

@@ -500,12 +500,31 @@ enum TagIO {
         }
     }
 
+    /// Collects failures from concurrent writes behind a lock. The compiler
+    /// cannot see that the captured array is lock-protected, so the collector
+    /// is an unchecked Sendable class instead of a captured `var`.
+    private final class FailureCollector: @unchecked Sendable {
+        private let lock = NSLock()
+        private var urls: [URL] = []
+
+        func append(_ url: URL) {
+            lock.lock()
+            urls.append(url)
+            lock.unlock()
+        }
+
+        var values: [URL] {
+            lock.lock()
+            defer { lock.unlock() }
+            return urls
+        }
+    }
+
     private static func failingURLs(on urls: [URL],
-                                    _ write: @escaping (URL) throws -> Void) async -> [URL] {
+                                    _ write: @escaping @Sendable (URL) throws -> Void) async -> [URL] {
         await withCheckedContinuation { continuation in
-            var failed: [URL] = []
+            let failed = FailureCollector()
             let writeGroup = DispatchGroup()
-            let failureLock = NSLock()
 
             for url in urls {
                 writeGroup.enter()
@@ -514,15 +533,13 @@ enum TagIO {
                     do {
                         try write(url)
                     } catch {
-                        failureLock.lock()
                         failed.append(url)
-                        failureLock.unlock()
                     }
                 }
             }
 
             writeGroup.notify(queue: .main) {
-                continuation.resume(returning: failed)
+                continuation.resume(returning: failed.values)
             }
         }
     }

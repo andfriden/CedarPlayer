@@ -5,6 +5,11 @@ import AVFoundation
 /// FFT spectrum analyzer: 1024-point transform, 48 logarithmic bands,
 /// attack/decay smoothing and peak hold. Implemented in-house.
 final class SpectrumAnalyzer {
+    /// The analyzer runs on the audio tap thread; the UI handler is only ever
+    /// called on the main queue, so the unchecked conformance is safe.
+    private struct HandlerBox<T>: @unchecked Sendable {
+        let handler: T
+    }
 
     static let bandCount = 48
 
@@ -189,15 +194,15 @@ final class SpectrumAnalyzer {
                 // Throttle UI updates to ~30 fps: the FFT runs at the tap rate
                 // (typically 43 Hz for 1024 samples at 44.1 kHz), which would
                 // flood the main thread needlessly.
-                let handler = onUpdate
+                let handlerBox = onUpdate.map { HandlerBox(handler: $0) }
                 let now = Date()
                 lock.lock()
                 let shouldUpdate = now.timeIntervalSince(lastUpdateAt) >= 1.0 / 30.0
                 if shouldUpdate { lastUpdateAt = now }
                 lock.unlock()
-                guard shouldUpdate else { return }
+                guard shouldUpdate, let handlerBox else { return }
                 DispatchQueue.main.async {
-                    handler?(resultBands, resultPeaks)
+                    handlerBox.handler(resultBands, resultPeaks)
                 }
             }
         }

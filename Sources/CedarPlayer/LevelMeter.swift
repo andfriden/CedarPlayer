@@ -4,6 +4,11 @@ import AVFoundation
 /// Level meter: RMS and peak per channel, smoothing and peak hold.
 /// Normalization maps −60…0 dB to 0…1.
 final class LevelMeter {
+    /// The meter processes audio on a real-time tap thread; the UI handler is
+    /// only ever called on the main queue, so the unchecked conformance is safe.
+    private struct HandlerBox<T>: @unchecked Sendable {
+        let handler: T
+    }
 
     struct Reading {
         var rms: [Float]     // smoothed values, 0…1
@@ -66,8 +71,8 @@ final class LevelMeter {
         let reading = Reading(rms: [rmsL, rmsR], peaks: [peakL, peakR], raw: [targetL, targetR])
         lock.unlock()
 
-        let handler = onUpdate
-        DispatchQueue.main.async { handler?(reading) }
+        let handlerBox = onUpdate.map { HandlerBox(handler: $0) }
+        DispatchQueue.main.async { handlerBox?.handler(reading) }
     }
 
     /// Slight expansion of quiet passages so movement stays visible.
