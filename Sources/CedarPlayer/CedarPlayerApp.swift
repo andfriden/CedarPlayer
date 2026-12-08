@@ -296,6 +296,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Keeps the SIGTERM dispatch source alive; see `installSIGTERMHandler`.
     private var sigtermSource: DispatchSourceSignal?
 
+    /// Carries a main-actor-owned value across an isolation hop when the caller
+    /// guarantees the value is only touched on that actor. Used for `Library`,
+    /// which is `@MainActor` and therefore not `Sendable`.
+    private struct UncheckedSendableBox<Value>: @unchecked Sendable {
+        let value: Value
+    }
+
     func configure(library: Library, engine: PlayerEngine) {
         self.library = library
         self.engine = engine
@@ -417,9 +424,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let deadline = DispatchTime.now()
             + .milliseconds(Int(Self.sigtermFlushTimeout * 1000))
         let semaphore = DispatchSemaphore(value: 0)
-        Task { @MainActor [weak self] in
-            self?.library?.flush()
-            semaphore.signal()
+        // Capture only the boxed library, not `self`: sending the non-Sendable
+        // AppDelegate into the @MainActor task triggered a strict-concurrency
+        // warning. The boxed value is touched only inside that task.
+        let libraryBox = library.map { UncheckedSendableBox(value: $0) }
+        Task { @MainActor in
+            defer { semaphore.signal() }
+            libraryBox?.value.flush()
         }
         if semaphore.wait(timeout: deadline) == .timedOut {
             FileHandle.standardError.write(Data("cedar: SIGTERM flush timed out\n".utf8))
