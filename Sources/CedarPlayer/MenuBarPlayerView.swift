@@ -5,8 +5,6 @@ import AppKit
 struct MenuBarPlayerView: View {
     @EnvironmentObject private var engine: PlayerEngine
     @EnvironmentObject private var library: Library
-    /// Re-renders localized strings on language change without resetting view state.
-    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {

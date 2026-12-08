@@ -7,8 +7,6 @@ import UniformTypeIdentifiers
 struct LyricsView: View {
     @EnvironmentObject private var engine: PlayerEngine
     @AppStorage("autoDownloadLyrics") private var autoDownloadLyrics = true
-    /// Re-renders localized strings on language change without resetting view state.
-    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
     @State private var text = ""
     @State private var loadedTrackID: UUID?
     @State private var status = ""
@@ -425,8 +423,6 @@ enum MiniRotation {
 /// Compact mini player: a spinning vinyl with artwork, two lines
 /// of text, a thin progress bar and buttons. The window resizes from the corner.
 struct MiniPlayerView: View {
-    /// Re-renders localized strings on language change without resetting view state.
-    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
     @EnvironmentObject private var engine: PlayerEngine
     @EnvironmentObject private var library: Library
 

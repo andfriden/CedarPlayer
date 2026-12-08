@@ -20,8 +20,6 @@ private enum ProcessingTab: String, CaseIterable, Identifiable {
 struct EqualizerView: View {
     @EnvironmentObject private var engine: PlayerEngine
     @Environment(\.dismiss) private var dismiss
-    /// Re-renders localized strings on language change without resetting view state.
-    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
 
     @State private var customPresets: [CustomPreset] = []
     @State private var isNamingPreset = false

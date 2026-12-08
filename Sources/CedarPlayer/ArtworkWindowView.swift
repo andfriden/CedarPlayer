@@ -4,8 +4,6 @@ import AppKit
 /// Artwork window 430×560: large 380×380 artwork, caption and minimal controls.
 struct ArtworkWindowView: View {
     @EnvironmentObject private var engine: PlayerEngine
-    /// Re-renders localized strings on language change without resetting view state.
-    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
 
     var body: some View {
         VStack(spacing: 14) {

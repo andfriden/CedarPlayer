@@ -33,6 +33,10 @@ struct CedarPlayerApp: App {
     }
 
     var body: some Scene {
+        // Reading the accent choice invalidates the App scene when it changes,
+        // so already open windows repaint with the new accent — the same
+        // mechanism that keeps localized strings live via interfaceLocale.
+        let _ = accentChoice
         WindowGroup("Cedar Player", id: "main") {
             MainWindowView()
                 .environmentObject(library)
