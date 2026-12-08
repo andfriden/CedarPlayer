@@ -33,9 +33,10 @@ struct CedarPlayerApp: App {
     }
 
     var body: some Scene {
-        // Reading the accent choice invalidates the App scene when it changes,
-        // so already open windows repaint with the new accent — the same
-        // mechanism that keeps localized strings live via interfaceLocale.
+        // Do not remove: reading the accent choice invalidates the App scene
+        // when it changes, so already open windows repaint with the new accent.
+        // Without this line the compiler stays silent and open windows keep the
+        // old accent until something else triggers a redraw.
         let _ = accentChoice
         WindowGroup("Cedar Player", id: "main") {
             MainWindowView()
@@ -348,13 +349,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor @objc private func dockShowPlayer() {
         NSApp.activate(ignoringOtherApps: true)
-        // The window title is user-facing and stable, unlike SwiftUI's
-        // internal "main-AppWindow" identifier.
-        if let window = NSApp.windows.first(where: { $0.title == "Cedar Player" }) {
-            window.makeKeyAndOrderFront(nil)
-        } else {
-            NSApp.windows.first?.makeKeyAndOrderFront(nil)
-        }
+        // The title is user-facing and stable; the internal SwiftUI identifier
+        // is only a fallback. Never fall back to "any window": that could raise
+        // Settings or Queue instead of the player.
+        let main = NSApp.windows.first { $0.title == "Cedar Player" }
+            ?? NSApp.windows.first { $0.identifier?.rawValue.contains("main-AppWindow") == true }
+        main?.makeKeyAndOrderFront(nil)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -362,8 +362,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // Library persists with a debounced async save; flush the pending state
-        // before quitting so the very last edits survive Cmd+Q.
+        // The normal save path is debounced and asynchronous, but flush()
+        // writes synchronously (atomic write on storeQueue) before returning,
+        // so .terminateNow cannot lose the last edits.
         guard let library else { return .terminateNow }
         library.flush()
         return .terminateNow
@@ -390,6 +391,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func installSIGTERMHandler() {
         // The default disposition would terminate the process before the
         // dispatch source runs; ignoring it lets the source deliver the event.
+        // This changes the process-wide disposition, which is intended: no
+        // framework in this app relies on the default SIGTERM handler.
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(
             signal: SIGTERM,
@@ -401,11 +404,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sigtermSource = source
     }
 
+    /// How long to wait for the main actor to flush before giving up. A
+    /// compromise: the main thread gets a chance to persist, but `kill` does
+    /// not hang for long.
+    private static let sigtermFlushTimeout: TimeInterval = 1.5
+
     /// Runs on the signal queue — never inside a POSIX signal handler — so
     /// calling Swift code is safe. The flush itself hops to the main actor with
     /// a bounded wait: if the main thread is blocked, exit anyway.
     private func handleSIGTERM() {
-        let deadline = DispatchTime.now() + .milliseconds(1500)
+        let deadline = DispatchTime.now()
+            + .milliseconds(Int(Self.sigtermFlushTimeout * 1000))
         let semaphore = DispatchSemaphore(value: 0)
         Task { @MainActor [weak self] in
             self?.library?.flush()
@@ -414,7 +423,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if semaphore.wait(timeout: deadline) == .timedOut {
             FileHandle.standardError.write(Data("cedar: SIGTERM flush timed out\n".utf8))
         }
-        // Preserve the conventional exit status of a SIGTERM-terminated process.
+        // exit() intentionally skips atexit handlers and deinit: the process is
+        // being terminated and the library is already on disk. The status is the
+        // conventional 128 + signal for a SIGTERM-terminated process.
         exit(128 + SIGTERM)
     }
 }

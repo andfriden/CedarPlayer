@@ -880,6 +880,8 @@ enum CLIRunners {
             }
         }()
 
+        // VU and EQ render their own preview/preset state; only Mini, the
+        // spectrogram and the main layout need renderUIDemoState().
         if environment["CEDAR_RENDER_VU"] != nil {
             let vuEngine = PlayerEngine()
             let vuView = AnalogVUMeterView(preview: VULevels(left: 0.88, right: 0.55,
