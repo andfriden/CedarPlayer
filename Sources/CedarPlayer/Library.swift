@@ -181,12 +181,21 @@ final class Library: ObservableObject {
                                   smartCollections: self.smartCollections)
                 let payload = try? JSONEncoder().encode(store)
                 let artworkKeys = self.artworkKeysToKeep(store: store)
+                // Artwork without a cache ID is written by the writer queue:
+                // ArtworkCache.store performs synchronous disk I/O.
+                let pendingArtwork = store.tracks
+                    .filter { $0.artworkID == nil }
+                    .compactMap(\.artwork)
                 let writeURL = Self.storeURL
                 if payload != nil { self.needsSave = false }
                 Self.storeQueue.async {
                     guard let payload else { return }
                     try? payload.write(to: writeURL, options: .atomic)
-                    ArtworkCache.shared.prune(keeping: artworkKeys)
+                    var keys = artworkKeys
+                    for data in pendingArtwork {
+                        if let key = ArtworkCache.shared.store(data) { keys.insert(key) }
+                    }
+                    ArtworkCache.shared.prune(keeping: keys)
                 }
             }
         }
@@ -222,14 +231,11 @@ final class Library: ObservableObject {
         if written { needsSave = false }
     }
 
-    /// Collects artwork keys still referenced by tracks and stations.
-    /// Runs on the main actor.
+    /// Cache keys referenced by the snapshot. Artwork without an ID is cached
+    /// on the writer queue (see `scheduleSave`), never on the main actor.
     private func artworkKeysToKeep(store: Store) -> Set<String> {
         var keys = Set(store.tracks.compactMap { $0.artworkID })
         keys.formUnion((store.stations ?? []).compactMap { $0.logoID })
-        for track in store.tracks where track.artworkID == nil {
-            if let key = ArtworkCache.shared.store(track.artwork) { keys.insert(key) }
-        }
         return keys
     }
 
