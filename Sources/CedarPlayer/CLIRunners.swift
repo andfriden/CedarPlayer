@@ -22,6 +22,8 @@ enum CLIRunners {
     private static let playbackSettleDelay: TimeInterval = 1.2
     /// --playlist-import: settle time for the library to persist the playlist.
     private static let playlistSettleDelay: TimeInterval = 1.0
+    /// --nowplaying: bounded wait for asynchronous playback start.
+    private static let nowPlayingStartTimeout: TimeInterval = 3.0
 
     // MARK: Selftest / EQ
 
@@ -370,13 +372,37 @@ enum CLIRunners {
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(Self.playbackSettleDelay))
+        // `play()` starts asynchronously and Now Playing refreshes on a
+        // separate main-actor hop; wait for both instead of a fixed sleep.
+        let started = Self.waitUntil(timeout: Self.nowPlayingStartTimeout) {
+            let rate = MPNowPlayingInfoCenter.default()
+                .nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0
+            return engine.isPlaying && rate > 0
+        }
+        if !started {
+            print("NP warning: playback did not start within "
+                  + String(format: "%.1f", Self.nowPlayingStartTimeout) + "s")
+        }
         let updated = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
         print(String(format: "NP playing elapsed=%.2f rate=%.1f state=%d",
                      (updated[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double) ?? -1,
                      (updated[MPNowPlayingInfoPropertyPlaybackRate] as? Double) ?? -1,
                      MPNowPlayingInfoCenter.default().playbackState.rawValue))
         exit(EXIT_SUCCESS)
+    }
+
+    /// Polls `condition` on the main run loop until it is true or the deadline
+    /// passes. Returns true when the condition was met.
+    @discardableResult
+    private static func waitUntil(timeout: TimeInterval,
+                                  pollInterval: TimeInterval = 0.05,
+                                  _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if condition() { return true }
+            RunLoop.main.run(until: Date().addingTimeInterval(pollInterval))
+        } while Date() < deadline
+        return condition()
     }
 
     // MARK: Bench
