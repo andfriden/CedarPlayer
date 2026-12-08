@@ -79,6 +79,8 @@ final class Library: ObservableObject {
     private var needsSave = false
     private let watcher = FolderWatcher()
     private var importTask: Task<Void, Never>?
+    /// Background artwork lookup started after an import; cancelled with it.
+    private var artworkTask: Task<Void, Never>?
     /// Number of overlapping importFiles calls; isImporting is true while > 0.
     private var importDepth = 0
     private var isRepairingArtwork = false
@@ -455,12 +457,15 @@ final class Library: ObservableObject {
 
     func importURLs(_ urls: [URL], into playlistID: UUID? = nil) {
         importTask?.cancel()
+        artworkTask?.cancel()
         importTask = Task { await importFiles(urls, into: playlistID) }
     }
 
     /// Cancels the current import: tracks already read stay in the library.
+    /// A pending artwork lookup for those tracks is cancelled as well.
     func cancelImport() {
         importTask?.cancel()
+        artworkTask?.cancel()
     }
 
     /// Adds files and folders and returns only the newly added tracks.
@@ -688,7 +693,9 @@ final class Library: ObservableObject {
         if ignored > 0 { parts.append(L10n.format("пропущено: %ld", ignored)) }
         if unreadableDirectories > 0 { parts.append(L10n.format("папок с ошибкой чтения: %ld", unreadableDirectories)) }
         statusMessage = parts.joined(separator: " · ")
-        autoFetchArtwork(for: imported)
+        if !cancelled {
+            autoFetchArtwork(for: imported)
+        }
         return imported
     }
 
@@ -708,20 +715,25 @@ final class Library: ObservableObject {
         }
         guard !groups.isEmpty else { return }
 
-        Task { @MainActor [weak self] in
+        artworkTask?.cancel()
+        artworkTask = Task { @MainActor [weak self] in
             var found = 0
             var checked = 0
             for group in groups.values.prefix(20) {
+                guard !Task.isCancelled else { return }
                 guard let first = group.first else { continue }
                 checked += 1
                 let artist = first.albumArtist.isEmpty ? first.artist : first.albumArtist
+                guard !Task.isCancelled else { return }
                 guard let candidate = try? await CoverArtService.shared
                     .search(artist: artist, album: first.album).first else { continue }
+                // The lookup outlived the import; do not apply late results.
+                guard !Task.isCancelled else { return }
                 self?.setArtwork(candidate.imageData, for: Set(group.map(\.id)))
                 found += 1
                 if found == 1 { self?.statusMessage = L10n.format("Нашёл обложку: %@", first.album) }
             }
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             if found > 0 {
                 self.statusMessage = L10n.format("Обложки найдены для %ld из %ld альбомов", found, checked)
             } else if checked > 0 {
