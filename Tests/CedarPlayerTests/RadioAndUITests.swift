@@ -172,7 +172,7 @@ final class UISnapshotTests: XCTestCase {
         let pane = PlayerPane().environmentObject(engine).environmentObject(library)
         _ = try image(pane, width: Theme.Layout.width, height: Theme.Layout.playerHeight, name: "player-pane")
 
-        let playlist = PlaylistPane(scrolling: false).environmentObject(engine).environmentObject(library)
+        let playlist = PlaylistPane(scrolling: false).environmentObject(engine).environmentObject(engine.status).environmentObject(library)
         _ = try image(playlist, width: Theme.Layout.width, height: Theme.Layout.playlistHeight, name: "playlist-pane")
     }
 

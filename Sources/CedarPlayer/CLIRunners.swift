@@ -502,7 +502,11 @@ enum CLIRunners {
         case "player":
             base = AnyView(PlayerPane().environmentObject(engine).environmentObject(library))
         case "playlist":
-            base = AnyView(PlaylistPane(scrolling: false).environmentObject(engine).environmentObject(library))
+            base = AnyView(PlaylistPane(scrolling: false)
+                .environmentObject(engine)
+                .environmentObject(engine.status)
+                .environmentObject(library)
+                .environment(\.player, engine))
         case "equalizer":
             base = AnyView(EqualizerView().environmentObject(engine))
         case "vu":
@@ -946,6 +950,8 @@ enum CLIRunners {
         }
         .environmentObject(library)
         .environmentObject(engine)
+        .environmentObject(engine.status)
+        .environment(\.player, engine)
         .preferredColorScheme(scheme)
         .frame(width: Theme.Layout.width, height: Theme.Layout.defaultHeight)
         .background(Theme.background)

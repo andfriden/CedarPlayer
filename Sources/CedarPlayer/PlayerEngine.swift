@@ -5,13 +5,31 @@ import Combine
 
 /// Playback engine: AVAudioEngine + equalizer node + rate adjustment.
 /// Implemented in-house; no third-party players are used.
+/// Playback state watched by the playlist rows. It changes only when the
+/// current track or the playing flag changes, not on every position tick.
+@MainActor
+final class PlaybackStatus: ObservableObject {
+    @Published fileprivate(set) var currentTrackID: UUID?
+    @Published fileprivate(set) var isPlaying = false
+}
+
 @MainActor
 final class PlayerEngine: ObservableObject {
 
     // MARK: State
 
-    @Published private(set) var isPlaying = false
-    @Published private(set) var currentTrack: Track?
+    let status = PlaybackStatus()
+
+    @Published private(set) var isPlaying = false {
+        didSet {
+            if status.isPlaying != isPlaying { status.isPlaying = isPlaying }
+        }
+    }
+    @Published private(set) var currentTrack: Track? {
+        didSet {
+            if status.currentTrackID != currentTrack?.id { status.currentTrackID = currentTrack?.id }
+        }
+    }
     @Published private(set) var currentStation: RadioStation?
     private var radioPlayer: AVPlayer?
     private var icyReader: IcyMetadataReader?

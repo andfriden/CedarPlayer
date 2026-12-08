@@ -5,7 +5,10 @@ import UniformTypeIdentifiers
 /// Bottom playlist pane: a compact list inside the player window.
 struct PlaylistPane: View {
     @EnvironmentObject private var library: Library
-    @EnvironmentObject private var engine: PlayerEngine
+    /// Actions only: observing the engine here would rebuild every row on
+    /// each position or level update.
+    @Environment(\.player) private var engine: PlayerEngine?
+    @EnvironmentObject private var playback: PlaybackStatus
 
     @AppStorage("playlistFilter") private var filterID = "all"
     @AppStorage("sortKey") private var sortKeyRaw = SortKey.added.rawValue
@@ -108,9 +111,11 @@ struct PlaylistPane: View {
             appliedSearch = search
         }
         .sheet(item: $coverTrack) { track in
-            CoverPickerSheet(track: track)
-                .environmentObject(library)
-                .environmentObject(engine)
+            if let engine {
+                CoverPickerSheet(track: track)
+                    .environmentObject(library)
+                    .environmentObject(engine)
+            }
         }
         .sheet(item: $editingSmart) { collection in
             SmartCollectionEditor(collection: collection) { saved in
@@ -119,14 +124,18 @@ struct PlaylistPane: View {
             }
         }
         .sheet(item: $batchTagRequest) { request in
-            BatchTagEditorSheet(tracks: request.tracks)
-                .environmentObject(library)
-                .environmentObject(engine)
+            if let engine {
+                BatchTagEditorSheet(tracks: request.tracks)
+                    .environmentObject(library)
+                    .environmentObject(engine)
+            }
         }
         .sheet(item: $replayGainRequest) { request in
-            ReplayGainSheet(tracks: request.tracks)
-                .environmentObject(library)
-                .environmentObject(engine)
+            if let engine {
+                ReplayGainSheet(tracks: request.tracks)
+                    .environmentObject(library)
+                    .environmentObject(engine)
+            }
         }
         .onDrop(of: [.fileURL], isTargeted: $isDropping) { providers in
             loadDroppedURLs(providers) { urls in
@@ -286,7 +295,7 @@ struct PlaylistPane: View {
                             ForEach(library.stations) { station in
                                 Button(station.name) {
                                     library.ensureStationLogo(station)
-                                    engine.playRadio(station)
+                                    engine?.playRadio(station)
                                 }
                             }
                         }
@@ -427,7 +436,7 @@ struct PlaylistPane: View {
     // MARK: Row
 
     private func row(_ track: Track, index: Int) -> some View {
-        let isCurrent = engine.currentTrack?.id == track.id
+        let isCurrent = playback.currentTrackID == track.id
         let isSelected = selection.contains(track.id)
         let isHovered = hoveredTrackID == track.id
         let foreground = Theme.Cyber.text
@@ -445,7 +454,7 @@ struct PlaylistPane: View {
                         .font(.system(size: 9))
                         .foregroundStyle(isCurrent ? Color.black.opacity(0.7) : Theme.Cyber.warning)
                 } else if isCurrent {
-                    Image(systemName: engine.isPlaying ? "waveform" : "pause.fill")
+                    Image(systemName: playback.isPlaying ? "waveform" : "pause.fill")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Theme.Cyber.accent)
                 } else {
@@ -545,7 +554,7 @@ struct PlaylistPane: View {
                 }
                 let list = tracks
                 guard let start = list.firstIndex(where: { $0.id == track.id }) else { return }
-                engine.setQueue(list, startAt: start)
+                engine?.setQueue(list, startAt: start)
             }
         )
         .modifier(TrackReorderDrop(
@@ -575,12 +584,12 @@ struct PlaylistPane: View {
             Button(L10n.string("Воспроизвести")) {
                 let list = tracks
                 if let start = list.firstIndex(where: { $0.id == track.id }) {
-                    engine.setQueue(list, startAt: start)
+                    engine?.setQueue(list, startAt: start)
                 }
             }
             .disabled(track.isMissing)
-            Button(L10n.string("Играть следующим")) { engine.playNext(track) }
-            Button(L10n.string("Добавить в очередь")) { engine.addToQueue([track]) }
+            Button(L10n.string("Играть следующим")) { engine?.playNext(track) }
+            Button(L10n.string("Добавить в очередь")) { engine?.addToQueue([track]) }
             Menu(L10n.string("Добавить в плейлист")) {
                 ForEach(library.playlists) { playlist in
                     Button(playlist.name) { library.add([track.id], to: playlist.id) }
@@ -740,7 +749,7 @@ struct PlaylistPane: View {
     private func playKeyboardSelection() {
         guard let id = keyboardTrackID ?? selection.first,
               let index = tracks.firstIndex(where: { $0.id == id }) else { return }
-        engine.setQueue(tracks, startAt: index)
+        engine?.setQueue(tracks, startAt: index)
     }
 
     private func loadDroppedURLs(_ providers: [NSItemProvider], completion: @escaping ([URL]) -> Void) {

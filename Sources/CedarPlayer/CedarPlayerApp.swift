@@ -42,6 +42,7 @@ struct CedarPlayerApp: App {
             MainWindowView()
                 .environmentObject(library)
                 .environmentObject(engine)
+                .environmentObject(engine.status)
                 .environment(\.player, engine)
                 .environment(\.locale, interfaceLocale)
                 .onAppear {
