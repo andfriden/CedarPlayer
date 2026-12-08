@@ -562,11 +562,20 @@ enum CLIRunners {
             for scheme in [ColorScheme.dark, .light] {
                 let appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                 Theme.forcedDark = scheme == .dark
-                NSAppearance.current = appearance ?? NSAppearance.current
                 let view = snapshotView(size.name, scheme: scheme)
                 let renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height))
                 renderer.scale = 2
-                guard let cgImage = renderer.cgImage,
+                let rendered: CGImage?
+                if let appearance {
+                    var image: CGImage?
+                    appearance.performAsCurrentDrawingAppearance {
+                        image = renderer.cgImage
+                    }
+                    rendered = image
+                } else {
+                    rendered = renderer.cgImage
+                }
+                guard let cgImage = rendered,
                       let png = NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:]) else {
                     print("SNAPSHOTS failed=\(size.name)-\(scheme)")
                     continue
@@ -763,9 +772,6 @@ enum CLIRunners {
             default: return nil
             }
         }()
-        if let scheme {
-            NSAppearance.current = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua) ?? NSAppearance.current
-        }
         Task { @MainActor in
             defer { semaphore.signal() }
             let ok = await renderUIImage(path: path, scheme: scheme)
@@ -844,10 +850,18 @@ enum CLIRunners {
         return (engine, library)
     }
 
-    private static func renderImage(_ view: some View) -> CGImage? {
+    /// Renders with the given drawing appearance scoped to the synchronous
+    /// render call. Replaces the deprecated global `NSAppearance.current`.
+    private static func renderImage(_ view: some View,
+                                    appearance: NSAppearance? = nil) -> CGImage? {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
-        return renderer.cgImage
+        guard let appearance else { return renderer.cgImage }
+        var image: CGImage?
+        appearance.performAsCurrentDrawingAppearance {
+            image = renderer.cgImage
+        }
+        return image
     }
 
     private static func writePNG(_ image: CGImage, to path: String) {
@@ -858,6 +872,13 @@ enum CLIRunners {
     @MainActor
     private static func renderUIImage(path: String, scheme: ColorScheme?) async -> Bool {
         let environment = ProcessInfo.processInfo.environment
+        let renderAppearance: NSAppearance? = {
+            switch scheme {
+            case .dark: return NSAppearance(named: .darkAqua)
+            case .light: return NSAppearance(named: .aqua)
+            default: return nil
+            }
+        }()
 
         if environment["CEDAR_RENDER_VU"] != nil {
             let vuEngine = PlayerEngine()
@@ -866,7 +887,7 @@ enum CLIRunners {
                 .environmentObject(vuEngine)
                 .preferredColorScheme(scheme)
                 .frame(width: 520, height: 300)
-            guard let cg = renderImage(vuView) else { return false }
+            guard let cg = renderImage(vuView, appearance: renderAppearance) else { return false }
             writePNG(cg, to: path)
             print("render-ui vu: \(path)")
             return true
@@ -879,7 +900,7 @@ enum CLIRunners {
                 .environmentObject(eqEngine)
                 .preferredColorScheme(scheme)
                 .frame(width: 760, height: 540)
-            guard let cg = renderImage(eqView) else { return false }
+            guard let cg = renderImage(eqView, appearance: renderAppearance) else { return false }
             writePNG(cg, to: path)
             print("render-ui eq: \(path)")
             return true
@@ -892,7 +913,7 @@ enum CLIRunners {
                 .environmentObject(engine)
                 .preferredColorScheme(scheme)
                 .frame(width: 372, height: 96)
-            guard let cg = renderImage(mini) else { return false }
+            guard let cg = renderImage(mini, appearance: renderAppearance) else { return false }
             writePNG(cg, to: path)
             print("render-ui mini: \(path)")
             return true
@@ -908,7 +929,7 @@ enum CLIRunners {
                 .environmentObject(engine)
                 .preferredColorScheme(scheme)
                 .frame(width: 680, height: 420)
-            guard let cg = renderImage(spectrogram) else { return false }
+            guard let cg = renderImage(spectrogram, appearance: renderAppearance) else { return false }
             writePNG(cg, to: path)
             print("render-ui spectrogram: \(path)")
             return true
@@ -926,7 +947,7 @@ enum CLIRunners {
         .preferredColorScheme(scheme)
         .frame(width: Theme.Layout.width, height: Theme.Layout.defaultHeight)
         .background(Theme.background)
-        guard let cgImage = renderImage(view) else { return false }
+        guard let cgImage = renderImage(view, appearance: renderAppearance) else { return false }
         writePNG(cgImage, to: path)
         print("render-ui: \(path) \(cgImage.width)x\(cgImage.height)")
         return true
