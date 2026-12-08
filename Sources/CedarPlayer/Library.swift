@@ -210,6 +210,10 @@ final class Library: ObservableObject {
     /// last changes; never called from the hot path. Idempotent: repeated calls
     /// (applicationShouldTerminate → applicationWillTerminate) write only while
     /// state is unsaved, so the safety net costs nothing after a successful flush.
+    ///
+    /// `storeQueue.sync` blocks the caller — the main actor on quit — for the
+    /// duration of the write. A short freeze at exit (tens of ms for a large
+    /// library) is deliberate: it is better than losing the last edits.
     func flush() {
         guard !isTestInstance, needsSave else { return }
         saveWorkItem?.cancel()
@@ -736,10 +740,14 @@ final class Library: ObservableObject {
                 guard let candidate = try? await CoverArtService.shared
                     .search(artist: artist, album: first.album).first else { continue }
                 // The lookup outlived the import; do not apply late results.
-                guard !Task.isCancelled else { return }
-                self?.setArtwork(candidate.imageData, for: Set(group.map(\.id)))
+                guard !Task.isCancelled, let self else { return }
+                let ids = Set(group.map(\.id))
+                self.setArtwork(candidate.imageData, for: ids)
+                // Tracks may have been removed while the request was running;
+                // do not report a cover for a group that no longer exists.
+                guard ids.contains(where: { self.track(with: $0) != nil }) else { continue }
                 found += 1
-                if found == 1 { self?.statusMessage = L10n.format("Нашёл обложку: %@", first.album) }
+                if found == 1 { self.statusMessage = L10n.format("Нашёл обложку: %@", first.album) }
             }
             guard let self, !Task.isCancelled else { return }
             if found > 0 {
