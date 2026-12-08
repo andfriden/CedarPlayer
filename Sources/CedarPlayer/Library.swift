@@ -79,6 +79,8 @@ final class Library: ObservableObject {
     private var needsSave = false
     private let watcher = FolderWatcher()
     private var importTask: Task<Void, Never>?
+    /// Number of overlapping importFiles calls; isImporting is true while > 0.
+    private var importDepth = 0
     private var isRepairingArtwork = false
 
     private static let supportDirectory: URL = {
@@ -321,6 +323,11 @@ final class Library: ObservableObject {
                                      totalSize: totalSize)
 
         queryCache[key] = result
+        // Re-requesting a key must not leave duplicates behind: they would
+        // evict a live entry while the same key stays in the order list.
+        if let existing = queryOrder.firstIndex(of: key) {
+            queryOrder.remove(at: existing)
+        }
         queryOrder.append(key)
         if queryOrder.count > 4, let oldest = queryOrder.first {
             queryOrder.removeFirst()
@@ -401,6 +408,7 @@ final class Library: ObservableObject {
 
         isRepairingArtwork = true
         Task { @MainActor in
+            defer { isRepairingArtwork = false }
             var updated = tracks
             var repaired = 0
             for candidate in candidates {
@@ -419,7 +427,6 @@ final class Library: ObservableObject {
                 tracks = updated
                 statusMessage = L10n.format("Исправлено обложек: %ld", repaired)
             }
-            isRepairingArtwork = false
         }
     }
 
@@ -539,7 +546,12 @@ final class Library: ObservableObject {
             }
         }
 
+        importDepth += 1
         isImporting = true
+        defer {
+            importDepth -= 1
+            if importDepth == 0 { isImporting = false }
+        }
         statusMessage = L10n.string("Читаю метаданные…")
 
         var imported: [Track] = []
@@ -633,6 +645,18 @@ final class Library: ObservableObject {
             }
         }
 
+        // Another import may have appended tracks while this one awaited
+        // metadata; re-check synchronously on the main actor before merging.
+        var mergeKeys = Set(tracks.map { Self.key(for: $0) })
+        imported = imported.filter { track in
+            let key = Self.key(for: track)
+            if mergeKeys.contains(key) {
+                duplicates += 1
+                return false
+            }
+            mergeKeys.insert(key)
+            return true
+        }
         tracks.append(contentsOf: imported)
 
         // New tracks go straight into the selected playlist, not only into "All Tracks".
@@ -643,12 +667,13 @@ final class Library: ObservableObject {
             playlists[index].trackIDs.append(contentsOf: ids)
         }
 
-        isImporting = false
-        importTask = nil
-
         var parts: [String] = []
-        if cancelled { parts.append(L10n.string("Импорт отменён")) }
-        if imported.isEmpty {
+        if cancelled {
+            parts.append(L10n.string("Импорт отменён"))
+            if !imported.isEmpty {
+                parts.append(imported.count == 1 ? L10n.string("Добавлен 1 трек") : L10n.format("Добавлено: %ld", imported.count))
+            }
+        } else if imported.isEmpty {
             parts.append(L10n.string("Новых треков не найдено"))
         } else {
             parts.append(imported.count == 1 ? L10n.string("Добавлен 1 трек") : L10n.format("Добавлено: %ld", imported.count))
@@ -706,8 +731,13 @@ final class Library: ObservableObject {
     }
 
     /// Checks that the file really opens with the Core Audio decoder.
+    /// `AVAudioFile(forReading:)` is synchronous and can be slow for large
+    /// files, so it runs off the main actor.
     private static func canDecode(url: URL) async -> Bool {
-        if (try? AVAudioFile(forReading: url)) != nil { return true }
+        let opens = await Task.detached(priority: .utility) {
+            (try? AVAudioFile(forReading: url)) != nil
+        }.value
+        if opens { return true }
         let asset = AVURLAsset(url: url)
         return (try? await asset.load(.isPlayable)) ?? false
     }
@@ -738,6 +768,9 @@ final class Library: ObservableObject {
 
     /// Updates the library entry after tags were written to the file elsewhere
     /// (e.g. on a background queue). Performs no file I/O itself.
+    ///
+    /// Artwork is owned by `setArtwork`/`embedArtwork`, and ReplayGain by
+    /// `applyReplayGain`; a tag edit carries neither, so both stay untouched.
     @discardableResult
     func applyMetadata(_ edit: TagEdit, to trackID: UUID) -> Track? {
         guard let index = tracks.firstIndex(where: { $0.id == trackID }) else { return nil }
@@ -909,11 +942,20 @@ final class Library: ObservableObject {
     }
 
     /// Track rating 0…5.
+    ///
+    /// Mutates a copy and assigns once: writing `tracks[index]` in a loop
+    /// bumps `revision` and reschedules the debounced save for every track.
     func setRating(_ rating: Int, for ids: Set<UUID>) {
         let clamped = min(max(rating, 0), 5)
-        for index in tracks.indices where ids.contains(tracks[index].id) {
-            tracks[index].rating = clamped
+        var changed = tracks
+        var didChange = false
+        for index in changed.indices where ids.contains(changed[index].id) {
+            guard changed[index].rating != clamped else { continue }
+            changed[index].rating = clamped
+            didChange = true
         }
+        guard didChange else { return }
+        tracks = changed
     }
 
     func remove(_ ids: Set<UUID>) {
@@ -921,9 +963,13 @@ final class Library: ObservableObject {
         lastRemoval = (tracks, playlists)
         canUndoRemove = true
         tracks.removeAll { ids.contains($0.id) }
-        for index in playlists.indices {
-            playlists[index].trackIDs.removeAll { ids.contains($0) }
+        // Assign once: per-playlist writes would bump revision and reschedule
+        // the save for every playlist.
+        var changedPlaylists = playlists
+        for index in changedPlaylists.indices {
+            changedPlaylists[index].trackIDs.removeAll { ids.contains($0) }
         }
+        playlists = changedPlaylists
         statusMessage = L10n.format("Удалено треков: %ld · ⌥⌘Z вернёт", ids.count)
     }
 
