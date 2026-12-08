@@ -103,7 +103,9 @@ final class Library: ObservableObject {
     /// one queue, so a late async write can never overwrite a newer flush.
     private static let storeQueue = DispatchQueue(label: "cedar.library.store", qos: .utility)
 
-    private struct Store: Codable {
+    /// On-disk snapshot used for writing. Internal so the schema round-trip
+    /// test can compare it with `LibraryFile`; keep the two in sync.
+    struct Store: Codable {
         var tracks: [Track]
         var playlists: [Playlist]
         var stations: [RadioStation]?
