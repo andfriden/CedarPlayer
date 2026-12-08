@@ -53,28 +53,28 @@ struct CedarPlayerApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button(L10n.string("Добавить файлы…")) { library.presentImportPanel() }
+                Button(L10n.string("Добавить файлы…")) { @MainActor in library.presentImportPanel() }
                     .keyboardShortcut("o", modifiers: .command)
-                Button(L10n.string("Проверить файлы библиотеки")) { library.refreshAvailability() }
-                Button(L10n.string("Обновить обложки")) { library.repairArtwork() }
-                Button(L10n.string("Окно обложки")) { openWindow(id: "albumart") }
+                Button(L10n.string("Проверить файлы библиотеки")) { @MainActor in library.refreshAvailability() }
+                Button(L10n.string("Обновить обложки")) { @MainActor in library.repairArtwork() }
+                Button(L10n.string("Окно обложки")) { @MainActor in openWindow(id: "albumart") }
                     .keyboardShortcut("p", modifiers: [.command, .shift])
             }
 
             CommandMenu(L10n.string("Управление")) {
-                Button(menu.isPlaying ? L10n.string("Пауза") : L10n.string("Воспроизвести")) { engine.toggle() }
+                Button(menu.isPlaying ? L10n.string("Пауза") : L10n.string("Воспроизвести")) { @MainActor in engine.toggle() }
                     .keyboardShortcut(.space, modifiers: [])
                     .disabled(!menu.hasCurrentTrack)
-                Button(L10n.string("Следующий трек")) { engine.next(manual: true) }
+                Button(L10n.string("Следующий трек")) { @MainActor in engine.next(manual: true) }
                     .keyboardShortcut(.rightArrow, modifiers: .command)
-                Button(L10n.string("Предыдущий трек")) { engine.previous() }
+                Button(L10n.string("Предыдущий трек")) { @MainActor in engine.previous() }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
                 Divider()
-                Button(L10n.string("Отменить импорт")) { library.cancelImport() }
+                Button(L10n.string("Отменить импорт")) { @MainActor in library.cancelImport() }
                     .disabled(!menu.isImporting)
                 Menu(L10n.string("Оценка текущего трека")) {
                     ForEach(1...5, id: \.self) { value in
-                        Button(String(repeating: "★", count: value)) {
+                        Button(String(repeating: "★", count: value)) { @MainActor in
                             if let track = engine.currentTrack {
                                 library.setRating(value, for: [track.id])
                             }
@@ -82,7 +82,7 @@ struct CedarPlayerApp: App {
                         .keyboardShortcut(KeyEquivalent(Character("\(value)")), modifiers: [.option])
                     }
                     Divider()
-                    Button(L10n.string("Без оценки")) {
+                    Button(L10n.string("Без оценки")) { @MainActor in
                         if let track = engine.currentTrack {
                             library.setRating(0, for: [track.id])
                         }
@@ -96,7 +96,7 @@ struct CedarPlayerApp: App {
                         Text(L10n.string("Нет плейлистов"))
                     }
                     ForEach(library.playlists) { playlist in
-                        Button(playlist.name) {
+                        Button(playlist.name) { @MainActor in
                             if let track = engine.currentTrack {
                                 library.add([track.id], to: playlist.id)
                                 library.statusMessage = L10n.format("Добавлено в «%@»", playlist.name)
@@ -106,10 +106,10 @@ struct CedarPlayerApp: App {
                 }
                 .disabled(!menu.hasCurrentTrack)
 
-                Button(L10n.string("Отменить удаление")) { library.undoRemove() }
+                Button(L10n.string("Отменить удаление")) { @MainActor in library.undoRemove() }
                     .keyboardShortcut("z", modifiers: [.option, .command])
                     .disabled(!menu.canUndoRemove)
-                Button(L10n.string("Выбрать все треки")) {
+                Button(L10n.string("Выбрать все треки")) { @MainActor in
                     if let textView = NSApp.keyWindow?.firstResponder as? NSTextView {
                         textView.selectAll(nil)
                     } else {
@@ -117,75 +117,75 @@ struct CedarPlayerApp: App {
                     }
                 }
                 .keyboardShortcut("a", modifiers: .command)
-                Button(L10n.string("Удалить выбранные")) {
+                Button(L10n.string("Удалить выбранные")) { @MainActor in
                     NotificationCenter.default.post(name: .deleteSelectedTracks, object: nil)
                 }
-                Button(L10n.string("Изменить теги…")) {
+                Button(L10n.string("Изменить теги…")) { @MainActor in
                     NotificationCenter.default.post(name: .editTags, object: nil)
                 }
                 .keyboardShortcut("t", modifiers: .command)
                 .disabled(!menu.hasCurrentTrack)
-                Button(L10n.string("Сканировать ReplayGain…")) {
+                Button(L10n.string("Сканировать ReplayGain…")) { @MainActor in
                     NotificationCenter.default.post(name: .scanReplayGain, object: nil)
                 }
-                Button(L10n.string("Найти в MusicBrainz…")) {
+                Button(L10n.string("Найти в MusicBrainz…")) { @MainActor in
                     NotificationCenter.default.post(name: .lookupMusicBrainz,
                                                     object: engine.currentTrack)
                 }
                 .disabled(!menu.hasCurrentTrack)
                 Divider()
-                Button(L10n.string("Перемотка назад")) {
+                Button(L10n.string("Перемотка назад")) { @MainActor in
                     engine.seek(to: max(0, engine.position - 5))
                 }
                 .keyboardShortcut(.leftArrow, modifiers: [])
-                Button(L10n.string("Перемотка вперёд")) {
+                Button(L10n.string("Перемотка вперёд")) { @MainActor in
                     engine.seek(to: min(engine.duration, engine.position + 5))
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [])
                 Divider()
-                Button(L10n.string("Громче")) { engine.volume = min(1, engine.volume + 0.05) }
+                Button(L10n.string("Громче")) { @MainActor in engine.volume = min(1, engine.volume + 0.05) }
                     .keyboardShortcut(.upArrow, modifiers: [])
-                Button(L10n.string("Тише")) { engine.volume = max(0, engine.volume - 0.05) }
+                Button(L10n.string("Тише")) { @MainActor in engine.volume = max(0, engine.volume - 0.05) }
                     .keyboardShortcut(.downArrow, modifiers: [])
-                Button(menu.isMuted ? L10n.string("Включить звук") : L10n.string("Заглушить")) { engine.isMuted.toggle() }
+                Button(menu.isMuted ? L10n.string("Включить звук") : L10n.string("Заглушить")) { @MainActor in engine.isMuted.toggle() }
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                 Divider()
                 Toggle(L10n.string("Перемешивание"), isOn: Binding(
                     get: { menu.isShuffle },
-                    set: { engine.isShuffle = $0 }
+                    set: { @MainActor value in engine.isShuffle = value }
                 ))
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 Picker(L10n.string("Повтор"), selection: Binding(
                     get: { menu.repeatMode },
-                    set: { engine.repeatMode = $0 }
+                    set: { @MainActor value in engine.repeatMode = value }
                 )) {
                     Text(L10n.string("Выключен")).tag(RepeatMode.off)
                     Text(L10n.string("Список")).tag(RepeatMode.all)
                     Text(L10n.string("Один трек")).tag(RepeatMode.one)
                 }
                 Divider()
-                Button(L10n.string("Эквалайзер и DSP")) { openWindow(id: "equalizer") }
+                Button(L10n.string("Эквалайзер и DSP")) { @MainActor in openWindow(id: "equalizer") }
                     .keyboardShortcut("e", modifiers: .command)
-                Button(L10n.string("Спектрограмма")) { openWindow(id: "spectrogram") }
-                Button(L10n.string("Текст песни")) { openWindow(id: "lyrics") }
+                Button(L10n.string("Спектрограмма")) { @MainActor in openWindow(id: "spectrogram") }
+                Button(L10n.string("Текст песни")) { @MainActor in openWindow(id: "lyrics") }
                     .keyboardShortcut("l", modifiers: .command)
-                Button(L10n.string("Мини-плеер")) { openWindow(id: "mini") }
+                Button(L10n.string("Мини-плеер")) { @MainActor in openWindow(id: "mini") }
                     .keyboardShortcut("m", modifiers: [.command, .option])
                 Divider()
                 Menu(L10n.string("Индикатор")) {
                     ForEach(MeterStyle.allCases) { style in
-                        Button(style.title) { meterStyleRaw = style.rawValue }
+                        Button(style.title) { @MainActor in meterStyleRaw = style.rawValue }
                     }
                     Divider()
-                    Button(L10n.string("Аналоговый VU-метр")) { openWindow(id: "vu") }
+                    Button(L10n.string("Аналоговый VU-метр")) { @MainActor in openWindow(id: "vu") }
                         .keyboardShortcut("u", modifiers: .command)
                 }
 
                 Toggle(L10n.string("Плейлист"), isOn: $showPlaylist)
                     .keyboardShortcut("p", modifiers: [.command, .option])
-                Button(L10n.string("Библиотека")) { openWindow(id: "library") }
+                Button(L10n.string("Библиотека")) { @MainActor in openWindow(id: "library") }
                     .keyboardShortcut("b", modifiers: .command)
-                Button(L10n.string("Очередь")) { openWindow(id: "queue") }
+                Button(L10n.string("Очередь")) { @MainActor in openWindow(id: "queue") }
                     .keyboardShortcut("q", modifiers: [.command, .option])
             }
         }
