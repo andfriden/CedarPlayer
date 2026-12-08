@@ -18,6 +18,17 @@ struct MainWindowView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let update = updates.available {
+                UpdateBanner(version: update.version,
+                             onOpen: {
+                                 openUpdate(update)
+                                 updates.available = nil
+                             },
+                             onLater: {
+                                 UserDefaults.standard.set(update.version, forKey: "skippedUpdateVersion")
+                                 updates.available = nil
+                             })
+            }
             PlayerPane()
                 .padding(.horizontal, Theme.Layout.contentPadding)
                 .contextMenu {
@@ -70,17 +81,7 @@ struct MainWindowView: View {
                 musicBrainzTrack = current
             }
         }
-        .task { await updates.checkAtLaunch() }
-        .alert(item: $updates.available) { update in
-            Alert(title: Text(L10n.format("Доступна версия %@", update.version)),
-                  message: Text(L10n.string("Открыть страницу загрузки?")),
-                  primaryButton: .default(Text(L10n.string("Открыть"))) {
-                      openUpdate(update)
-                  },
-                  secondaryButton: .cancel(Text(L10n.string("Позже"))) {
-                      UserDefaults.standard.set(update.version, forKey: "skippedUpdateVersion")
-                  })
-        }
+        .task { await updates.checkAtLaunchWhenActive() }
         .sheet(item: $editingTrack) { track in
             if let player {
                 TagEditorSheet(track: track)
@@ -269,5 +270,30 @@ private struct EditTagsMenuItem: View {
     var body: some View {
         Button("Изменить теги…") { action(engine.currentTrack) }
             .disabled(engine.currentTrack == nil)
+    }
+}
+
+private struct UpdateBanner: View {
+    let version: String
+    let onOpen: () -> Void
+    let onLater: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundStyle(Theme.Cyber.accent)
+            Text(L10n.format("Доступна версия %@", version))
+                .font(.system(size: 12, weight: .medium))
+            Spacer(minLength: 8)
+            Button(L10n.string("Открыть"), action: onOpen)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            Button(L10n.string("Позже"), action: onLater)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, Theme.Layout.contentPadding)
+        .padding(.vertical, 6)
+        .background(Theme.Cyber.accent.opacity(0.12))
     }
 }

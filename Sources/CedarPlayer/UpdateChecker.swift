@@ -1,7 +1,8 @@
 import Foundation
 import SwiftUI
+import AppKit
 
-struct AvailableUpdate: Identifiable {
+struct AvailableUpdate: Identifiable, Equatable {
     let version: String
     let url: URL
     var id: String { version }
@@ -41,6 +42,19 @@ final class UpdateChecker: ObservableObject {
         let defaults = UserDefaults.standard
         guard defaults.object(forKey: "checkForUpdates") as? Bool ?? true else { return }
         await check()
+    }
+
+    /// Runs the launch check only once the app is frontmost and the main
+    /// window has settled. An alert presented while the app is still in the
+    /// background can end up behind other windows and ignore clicks.
+    func checkAtLaunchWhenActive() async {
+        if !NSApp.isActive {
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                if NSApp.isActive { break }
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        await checkAtLaunch()
     }
 
     private func check() async {
