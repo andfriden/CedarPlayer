@@ -374,15 +374,15 @@ final class BiquadEQAudioUnit: AUAudioUnit {
 
     static func makeNode() -> AVAudioUnit? {
         registerOnce()
-        var result: AVAudioUnit?
+        let result = LockedBox<AVAudioUnit?>(nil)
         let semaphore = DispatchSemaphore(value: 0)
         AVAudioUnit.instantiate(with: componentDescription, options: [.loadInProcess]) { unit, _ in
-            result = unit
+            result.withLock { $0 = unit }
             semaphore.signal()
         }
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
-        return result
+        return result.current
     }
 }

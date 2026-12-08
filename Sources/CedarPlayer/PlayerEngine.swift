@@ -637,6 +637,7 @@ final class PlayerEngine: ObservableObject {
         hostedAUError = nil
 
         AVAudioUnit.instantiate(with: info.componentDescription, options: []) { [weak self] unit, error in
+            let unitBox = LockedBox<AVAudioUnit?>(unit)
             Task { @MainActor in
                 guard let self, self.hostedAULoadToken == token else { return }
                 self.hostedAULoading = false
@@ -648,7 +649,7 @@ final class PlayerEngine: ObservableObject {
                     }
                     return
                 }
-                guard let unit else {
+                guard let unit = unitBox.current else {
                     self.hostedAUError = L10n.string("Не удалось загрузить Audio Unit.")
                     if restoring {
                         UserDefaults.standard.removeObject(forKey: Self.hostedAUStateKey)
