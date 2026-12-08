@@ -179,7 +179,7 @@ flag with `xattr -dr com.apple.quarantine "/Applications/Cedar Player.app"`.
 A `.sha256` file is published next to the DMG; verify it with:
 
 ```bash
-shasum -a 256 -c CedarPlayer-1.4.0.dmg.sha256
+shasum -a 256 -c CedarPlayer-1.5.1.dmg.sha256
 ```
 
 A zip archive is also included for those who prefer to unpack manually.
@@ -210,10 +210,10 @@ iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns
 ### Release
 
 ```bash
-Scripts/package-release.sh 1.4.0   # build, dist/CedarPlayer-1.4.0.dmg/.zip and .sha256
+Scripts/package-release.sh 1.5.1   # build, dist/CedarPlayer-1.5.1.dmg/.zip and .sha256
 ```
 
-A `v*` tag (for example, `v1.4.0`) triggers `.github/workflows/release.yml`:
+A `v*` tag (for example, `v1.5.1`) triggers `.github/workflows/release.yml`:
 build, packaging and GitHub Release publication. If the repository secrets
 `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`,
 `CEDAR_SIGN_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` are
@@ -612,7 +612,7 @@ MIT — see [LICENSE](LICENSE). The project is educational and the code is origi
 Рядом с DMG лежит `.sha256`; проверка:
 
 ```bash
-shasum -a 256 -c CedarPlayer-1.4.0.dmg.sha256
+shasum -a 256 -c CedarPlayer-1.5.1.dmg.sha256
 ```
 
 В релизе также остаётся zip-архив для тех, кому удобнее распаковать вручную.
@@ -644,10 +644,10 @@ iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns
 ### Релиз
 
 ```bash
-Scripts/package-release.sh 1.4.0   # сборка, dist/CedarPlayer-1.4.0.dmg/.zip и .sha256
+Scripts/package-release.sh 1.5.1   # сборка, dist/CedarPlayer-1.5.1.dmg/.zip и .sha256
 ```
 
-Тег `v*` (например, `v1.4.0`) запускает `.github/workflows/release.yml`: сборка, упаковка и
+Тег `v*` (например, `v1.5.1`) запускает `.github/workflows/release.yml`: сборка, упаковка и
 публикация GitHub Release. Если в секретах репозитория заданы
 `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`,
 `CEDAR_SIGN_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID` и `APPLE_APP_PASSWORD`,
