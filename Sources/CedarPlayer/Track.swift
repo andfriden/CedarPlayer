@@ -332,8 +332,9 @@ enum MetadataReader {
 
         // 3. Chapters: prefer the OS metadata, fall back to the `chpl` atom.
         if ["mp4", "m4a", "m4b", "aac", "caf"].contains(url.pathExtension.lowercased()) {
-            let chapterGroups = asset.chapterMetadataGroups(withTitleLocale: Locale.current,
-                                                            containingItemsWithCommonKeys: nil)
+            let chapterGroups = (try? await asset.loadChapterMetadataGroups(
+                withTitleLocale: Locale.current,
+                containingItemsWithCommonKeys: [])) ?? []
             if track.chapters.isEmpty, !chapterGroups.isEmpty {
                 var chapters: [TrackChapter] = []
                 for group in chapterGroups {
