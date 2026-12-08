@@ -9,6 +9,8 @@ struct MainWindowView: View {
     @Environment(\.player) private var player
     @AppStorage("showPlaylist") private var showPlaylist = true
     @AppStorage("resumeLastTrack") private var resumeLastTrack = true
+    /// Re-renders localized strings on language change without resetting view state.
+    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
     @State private var window: NSWindow?
     @State private var editingTrack: Track?
     @State private var replayGainRequest: ReplayGainRequest?

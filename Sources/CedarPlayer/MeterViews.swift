@@ -244,6 +244,8 @@ struct VULevels {
 struct AnalogVUMeterView: View {
     @EnvironmentObject private var engine: PlayerEngine
     var preview: VULevels?
+    /// Re-renders localized strings on language change without resetting view state.
+    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
 
     @State private var needleL: Double
     @State private var needleR: Double

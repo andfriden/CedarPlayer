@@ -22,6 +22,8 @@ final class SpectrogramStore: ObservableObject {
 /// Waterfall spectrogram fed by the playback spectrum analyzer.
 struct SpectrogramView: View {
     @EnvironmentObject private var engine: PlayerEngine
+    /// Re-renders localized strings on language change without resetting view state.
+    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
     @StateObject private var store: SpectrogramStore
 
     init(store: SpectrogramStore? = nil) {

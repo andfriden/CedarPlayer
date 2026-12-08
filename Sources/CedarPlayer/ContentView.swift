@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.player) private var player
+    /// Re-renders localized strings on language change without resetting view state.
+    @AppStorage("appLanguage") private var appLanguage = AppLanguage.system.rawValue
 
     @State private var selection: Set<UUID> = []
     @State private var filter = LibraryFilter()
