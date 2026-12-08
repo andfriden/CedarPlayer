@@ -480,5 +480,7 @@ struct MusicBrainzSheet: View {
 }
 
 extension Notification.Name {
+    /// Posted by the Commands menu, PlaylistPane, ContentView and PlayerPane
+    /// (with a Track object); observed in MainWindowView.
     static let lookupMusicBrainz = Notification.Name("cedar.lookupMusicBrainz")
 }

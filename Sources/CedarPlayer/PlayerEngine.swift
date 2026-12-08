@@ -452,30 +452,11 @@ final class PlayerEngine: ObservableObject {
 
     private func loadEQSettings() {
         isRestoringEQ = true
-        let defaults = UserDefaults.standard
-        if defaults.object(forKey: "eqEnabled") != nil {
-            isEQEnabled = defaults.bool(forKey: "eqEnabled")
-        }
-        if defaults.object(forKey: "eqPreamp") != nil {
-            preamp = defaults.double(forKey: "eqPreamp")
-        }
-        if defaults.object(forKey: "eqQ") != nil {
-            eqQ = min(max(defaults.double(forKey: "eqQ"), 0.5), 7)
-        }
-        if let raw = defaults.array(forKey: "eqBands") {
-            let saved = raw.map { element -> Double in
-                if let value = element as? Double { return value }
-                if let value = element as? Int { return Double(value) }
-                if let value = element as? NSNumber { return value.doubleValue }
-                if let value = element as? String, let parsed = Double(value) { return parsed }
-                return 0
-            }
-            if saved.count == bands.count {
-                bands = saved
-            } else if saved.count == 10 {
-                bands = Self.migrateLegacyBands(saved)
-            }
-        }
+        let settings = EQSettings.load()
+        isEQEnabled = settings.isEnabled
+        preamp = settings.preamp
+        eqQ = settings.q
+        bands = settings.bands
         isRestoringEQ = false
     }
 
@@ -1520,20 +1501,4 @@ final class PlayerEngine: ObservableObject {
         bands = Array(repeating: 0, count: 12)
     }
 
-    private static func migrateLegacyBands(_ old: [Double]) -> [Double] {
-        let legacy = [32.0, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
-        let current = [60.0, 120, 300, 500, 1000, 2000, 5000, 8000, 10000, 12000, 14000, 16000]
-        var sums = [Double](repeating: 0, count: current.count)
-        var counts = [Int](repeating: 0, count: current.count)
-        for (index, value) in old.enumerated() where index < legacy.count {
-            guard let target = current.enumerated().min(by: {
-                abs($0.element - legacy[index]) < abs($1.element - legacy[index])
-            })?.offset else { continue }
-            sums[target] += value
-            counts[target] += 1
-        }
-        return zip(sums, counts).map { pair in
-            pair.1 > 0 ? pair.0 / Double(pair.1) : 0
-        }
-    }
 }

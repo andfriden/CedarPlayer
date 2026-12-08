@@ -4,6 +4,13 @@
 
 ### Устойчивость CLI и диагностика
 
+- Headless-команды вынесены из `init()` в `CLI.swift` (`enum CLICommand`,
+  единый парсер) и `CLIRunners.swift`: один `switch` вместо ~240 строк `if`,
+  повторные поиски аргументов убраны.
+- `--eqdump` больше не создаёт `PlayerEngine` и не запускает AVAudioEngine:
+  сохранённые настройки EQ читаются напрямую через `EQSettings.load()`.
+- Коды выхода используют `EXIT_SUCCESS`/`EXIT_FAILURE` (специальный код 2
+  у `--selftest` и `--segment` сохранён).
 - Семафоры headless-команд (`--import`, `--playlist-import`, `--cover`,
   `--albums`, `--nowplaying`, `--render-ui`) переведены на `defer { signal() }`:
   ранний выход из задачи больше не вешает процесс.
@@ -30,6 +37,14 @@
   внутреннему идентификатору SwiftUI.
 - Добавлен `Library.flush()` и `applicationShouldTerminate`: при Cmd+Q
   отложенное сохранение библиотеки сбрасывается на диск.
+- Перехват SIGTERM: при `kill` библиотека сбрасывается на диск (хоп на главный
+  актор с дедлайном 1.5 с), затем процесс выходит с кодом 143. Force Quit и
+  `kill -9` (SIGKILL) не перехватываются.
+- `applicationWillTerminate` вызывает `flush()` как страховку. Запись
+  идемпотентна (`needsSave`) и сериализована (`storeQueue`), поэтому повторный
+  flush не дублирует запись и не перетирается отложенной фоновой записью.
+- `snapshotSizes` заменён на структуру `SnapshotSize`; у `Notification.Name`
+  описан контракт «кто отправляет — кто наблюдает».
 
 ### Исправления
 

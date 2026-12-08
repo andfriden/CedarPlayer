@@ -869,8 +869,11 @@ struct PlaylistPane: View {
 
 
 extension Notification.Name {
+    /// Posted by the app's Commands menu (⌘A fallback); observed in PlaylistPane.
     static let selectAllTracks = Notification.Name("cedar.selectAllTracks")
+    /// Posted by the app's Commands menu; observed in PlaylistPane.
     static let deleteSelectedTracks = Notification.Name("cedar.deleteSelectedTracks")
+    /// Posted by the Commands menu and PlaylistPane; observed in MainWindowView and PlaylistPane.
     static let scanReplayGain = Notification.Name("cedar.scanReplayGain")
 }
 

@@ -100,5 +100,6 @@ struct TagEditorSheet: View {
 }
 
 extension Notification.Name {
+    /// Posted by the app's Commands menu (⌘T); observed in MainWindowView.
     static let editTags = Notification.Name("cedar.editTags")
 }

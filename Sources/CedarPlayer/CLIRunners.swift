@@ -60,14 +60,17 @@ enum CLIRunners {
         engine.pause()
         report.append("paused=\(!engine.isPlaying)")
         print("SELFTEST " + report.joined(separator: " "))
-        exit(engine.errorMessage == nil && engine.duration > 0 ? 0 : 1)
+        exit(engine.errorMessage == nil && engine.duration > 0 ? EXIT_SUCCESS : EXIT_FAILURE)
     }
 
     static func runEQDump() -> Never {
-        let engine = PlayerEngine()
-        print("EQ enabled=\(engine.isEQEnabled) preamp=\(engine.preamp) replayGain=\(engine.isReplayGainEnabled)")
-        print("EQ bands=\(engine.bands.map { String(format: "%.1f", $0) }.joined(separator: ","))")
-        exit(0)
+        // Read persisted settings directly: creating PlayerEngine would start
+        // AVAudioEngine just to print three values.
+        let settings = EQSettings.load()
+        let replayGain = UserDefaults.standard.bool(forKey: "replayGainEnabled")
+        print("EQ enabled=\(settings.isEnabled) preamp=\(settings.preamp) replayGain=\(replayGain)")
+        print("EQ bands=\(settings.bands.map { String(format: "%.1f", $0) }.joined(separator: ","))")
+        exit(EXIT_SUCCESS)
     }
 
     // MARK: Import / tags / CUE
@@ -97,12 +100,12 @@ enum CLIRunners {
             ? Self.importArtworkWait
             : Self.importSettleDelay
         RunLoop.main.run(until: Date().addingTimeInterval(wait))
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     static func runCueSheet(path: String) -> Never {
         guard let sheet = CueParser.parse(url: URL(fileURLWithPath: path)) else {
-            print("CUE parse failed"); exit(1)
+            print("CUE parse failed"); exit(EXIT_FAILURE)
         }
         print("CUE file=\(sheet.fileURL.lastPathComponent) album=\(sheet.title) performer=\(sheet.performer) tracks=\(sheet.tracks.count)")
         for track in sheet.tracks {
@@ -110,7 +113,7 @@ enum CLIRunners {
                          track.performer, track.start,
                          track.end.map { String(format: "%.2f", $0) } ?? "-"))
         }
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     @MainActor
@@ -133,7 +136,7 @@ enum CLIRunners {
         print(String(format: "SEGMENT %02d title=%@ duration=%.2f position=%.2f playing=%@ error=%@",
                      entry.number, entry.title, engine.duration, engine.position,
                      engine.isPlaying ? "yes" : "no", engine.errorMessage ?? "none"))
-        exit(engine.errorMessage == nil ? 0 : 1)
+        exit(engine.errorMessage == nil ? EXIT_SUCCESS : EXIT_FAILURE)
     }
 
     static func runWriteTags(path: String, tags: [String: String]) -> Never {
@@ -157,26 +160,26 @@ enum CLIRunners {
             try TagWriter.write(edit, to: url)
             let read = TagReader.read(url: url)
             print("WRITE ok title=\(read.title ?? "-") artist=\(read.artist ?? "-") album=\(read.album ?? "-") albumArtist=\(read.albumArtist ?? "-") track=\(read.trackNumber.map(String.init) ?? "-") disc=\(read.discNumber.map(String.init) ?? "-") artwork=\(read.artwork?.count ?? 0)")
-            exit(0)
+            exit(EXIT_SUCCESS)
         } catch {
             print("WRITE failed: \(error.localizedDescription)")
-            exit(1)
+            exit(EXIT_FAILURE)
         }
     }
 
     static func runEmbedCover(audio: String, image: String) -> Never {
         guard !audio.isEmpty, !image.isEmpty else {
-            print("EMBED error: need file and image"); exit(1)
+            print("EMBED error: need file and image"); exit(EXIT_FAILURE)
         }
         do {
             let imageData = try Data(contentsOf: URL(fileURLWithPath: image))
             try TagWriter.embedArtwork(imageData, in: URL(fileURLWithPath: audio))
             let tags = TagReader.read(url: URL(fileURLWithPath: audio))
             print("EMBED ok artwork=\(tags.artwork?.count ?? 0) title=\(tags.title ?? "-")")
-            exit(0)
+            exit(EXIT_SUCCESS)
         } catch {
             print("EMBED failed: \(error.localizedDescription)")
-            exit(1)
+            exit(EXIT_FAILURE)
         }
     }
 
@@ -191,21 +194,21 @@ enum CLIRunners {
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         }
         print("AUDIO selected=\(engine.selectedOutputUID ?? "-") format=\(engine.outputFormatDescription) error=\(engine.errorMessage ?? "-")")
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     static func runTags(path: String) -> Never {
         let tags = TagReader.read(url: URL(fileURLWithPath: path))
         print("TAGS title=\(tags.title ?? "-") artist=\(tags.artist ?? "-") album=\(tags.album ?? "-") albumArtist=\(tags.albumArtist ?? "-") track=\(tags.trackNumber.map(String.init) ?? "-") genre=\(tags.genre ?? "-") year=\(tags.year ?? "-") composer=\(tags.composer ?? "-") disc=\(tags.discNumber.map(String.init) ?? "-")")
         print("TAGS artworkBytes=\(tags.artwork?.count ?? 0) sampleRate=\(tags.sampleRate ?? 0) bitDepth=\(tags.bitDepth ?? 0) channels=\(tags.channels ?? 0) duration=\(String(format: "%.2f", tags.duration ?? 0)) replayGain=\(tags.replayGainDB.map { String(format: "%.2f", $0) } ?? "-") peak=\(tags.replayGainPeak.map { String(format: "%.3f", $0) } ?? "-")")
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     // MARK: Playback checks
 
     static func runGapless(first: String, second: String) -> Never {
         guard !first.isEmpty, !second.isEmpty else {
-            print("GAPLESS error: need two files"); exit(1)
+            print("GAPLESS error: need two files"); exit(EXIT_FAILURE)
         }
         let engine = PlayerEngine()
         var firstTrack = Track(url: URL(fileURLWithPath: first)); firstTrack.title = "A"
@@ -217,12 +220,12 @@ enum CLIRunners {
         RunLoop.main.run(until: Date().addingTimeInterval(4.5))
         let gap = engine.lastTransitionGap.map { String(format: "%.1f", $0 * 1000) } ?? "-"
         print("GAPLESS current=\(engine.currentTrack?.title ?? "-") playing=\(engine.isPlaying) gapMs=\(gap)")
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     static func runCrossfadeTest(first: String, second: String) -> Never {
         guard !first.isEmpty, !second.isEmpty else {
-            print("CROSSFADE error: need two files"); exit(1)
+            print("CROSSFADE error: need two files"); exit(EXIT_FAILURE)
         }
         let engine = PlayerEngine()
         var firstTrack = Track(url: URL(fileURLWithPath: first))
@@ -234,7 +237,7 @@ enum CLIRunners {
         engine.play()
         RunLoop.main.run(until: Date().addingTimeInterval(3.2))
         print(String(format: "CROSSFADE current=%@ playing=%@ pos=%.2f", engine.currentTrack?.title ?? "-", engine.isPlaying ? "true" : "false", engine.position))
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     static func runLogoTests(url: String) -> Never {
@@ -248,7 +251,7 @@ enum CLIRunners {
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     static func runRadioTest(url: String) -> Never {
@@ -262,17 +265,17 @@ enum CLIRunners {
         print("RADIO station=\(engine.currentStation?.name ?? "-") playing=\(engine.isPlaying) trackEmpty=\(engine.currentTrack == nil) artist=\(engine.radioArtist ?? "-") track=\(engine.radioTrack ?? "-") error=\(engine.errorMessage ?? "-")")
         engine.pause()
         print("RADIO paused=\(!engine.isPlaying)")
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     @MainActor
     static func runPlaylistImportTest(path: String, name: String) -> Never {
         guard !path.isEmpty else {
-            print("PLAYLIST error: need folder path"); exit(1)
+            print("PLAYLIST error: need folder path"); exit(EXIT_FAILURE)
         }
         guard ProcessInfo.processInfo.environment["CEDAR_LIBRARY_DIR"] != nil else {
             print("PLAYLIST error: set CEDAR_LIBRARY_DIR")
-            exit(1)
+            exit(EXIT_FAILURE)
         }
         let semaphore = DispatchSemaphore(value: 0)
         Task { @MainActor in
@@ -295,7 +298,7 @@ enum CLIRunners {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
         RunLoop.main.run(until: Date().addingTimeInterval(Self.playlistSettleDelay))
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     static func runCoverTest(artist: String, album: String) -> Never {
@@ -315,7 +318,7 @@ enum CLIRunners {
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     @MainActor
@@ -336,7 +339,7 @@ enum CLIRunners {
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     @MainActor
@@ -373,7 +376,7 @@ enum CLIRunners {
                      (updated[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double) ?? -1,
                      (updated[MPNowPlayingInfoPropertyPlaybackRate] as? Double) ?? -1,
                      MPNowPlayingInfoCenter.default().playbackState.rawValue))
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     // MARK: Bench
@@ -445,9 +448,9 @@ enum CLIRunners {
         }
         if !failedGates.isEmpty {
             print("BENCH FAILED: \(failedGates.joined(separator: ", "))")
-            exit(1)
+            exit(EXIT_FAILURE)
         }
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     // MARK: UI snapshots
@@ -490,13 +493,19 @@ enum CLIRunners {
         return AnyView(base.preferredColorScheme(scheme))
     }
 
-    private static let snapshotSizes: [(String, CGFloat, CGFloat)] = [
-        ("player", Theme.Layout.width, Theme.Layout.playerHeight),
-        ("playlist", Theme.Layout.width, Theme.Layout.playlistHeight),
-        ("equalizer", 760, 640),
-        ("vu", 520, 300),
-        ("mini", 320, 96),
-        ("menubar", 300, 170)
+    private struct SnapshotSize {
+        let name: String
+        let width: CGFloat
+        let height: CGFloat
+    }
+
+    private static let snapshotSizes: [SnapshotSize] = [
+        SnapshotSize(name: "player", width: Theme.Layout.width, height: Theme.Layout.playerHeight),
+        SnapshotSize(name: "playlist", width: Theme.Layout.width, height: Theme.Layout.playlistHeight),
+        SnapshotSize(name: "equalizer", width: 760, height: 640),
+        SnapshotSize(name: "vu", width: 520, height: 300),
+        SnapshotSize(name: "mini", width: 320, height: 96),
+        SnapshotSize(name: "menubar", width: 300, height: 170)
     ]
 
     static func runSnapshots(path: String) -> Never {
@@ -523,39 +532,39 @@ enum CLIRunners {
         defaults.set(true, forKey: "playlistSortAscending")
 
         var written = 0
-        for (name, width, height) in snapshotSizes {
+        for size in snapshotSizes {
             for scheme in [ColorScheme.dark, .light] {
                 let appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                 Theme.forcedDark = scheme == .dark
                 NSAppearance.current = appearance ?? NSAppearance.current
-                let view = snapshotView(name, scheme: scheme)
-                let renderer = ImageRenderer(content: view.frame(width: width, height: height))
+                let view = snapshotView(size.name, scheme: scheme)
+                let renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height))
                 renderer.scale = 2
                 guard let cgImage = renderer.cgImage,
                       let png = NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:]) else {
-                    print("SNAPSHOTS failed=\(name)-\(scheme)")
+                    print("SNAPSHOTS failed=\(size.name)-\(scheme)")
                     continue
                 }
-                let file = directory.appendingPathComponent("\(name)-\(scheme == .dark ? "dark" : "light").png")
+                let file = directory.appendingPathComponent("\(size.name)-\(scheme == .dark ? "dark" : "light").png")
                 try? png.write(to: file)
                 written += 1
             }
         }
         Theme.forcedDark = nil
         print("SNAPSHOTS dir=\(directory.path) files=\(written)")
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     static func runSnapshotCompare(output: String, baseline: String) -> Never {
         guard !output.isEmpty, !baseline.isEmpty else {
-            print("SNAPSHOT error: need output and baseline directories"); exit(1)
+            print("SNAPSHOT error: need output and baseline directories"); exit(EXIT_FAILURE)
         }
         let fm = FileManager.default
         let outputDir = URL(fileURLWithPath: output)
         let baselineDir = URL(fileURLWithPath: baseline)
         guard let files = try? fm.contentsOfDirectory(at: baselineDir, includingPropertiesForKeys: nil) else {
             print("SNAPSHOT COMPARE error: baseline directory not found")
-            exit(1)
+            exit(EXIT_FAILURE)
         }
         var failures = 0
         var compared = 0
@@ -577,7 +586,7 @@ enum CLIRunners {
             if percent > Self.snapshotDiffThreshold * 100 { failures += 1 }
         }
         print("SNAPSHOT COMPARE files=\(compared) failures=\(failures)")
-        exit(failures == 0 ? 0 : 1)
+        exit(failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE)
     }
 
     /// Images differing by more than this fraction fail the compare.
@@ -686,7 +695,7 @@ enum CLIRunners {
         let defaults = UserDefaults.standard
         print("DOCTOR eq=\(defaults.bool(forKey: "eqEnabled")) replayGain=\(defaults.bool(forKey: "replayGainEnabled")) crossfade=\(defaults.object(forKey: "crossfadeSeconds") as? Double ?? 0) fade=\(defaults.object(forKey: "transitionFadeSeconds") as? Double ?? 1)")
         print(problems == 0 ? "DOCTOR result=ok" : "DOCTOR result=issues=\(problems)")
-        exit(problems == 0 ? 0 : 1)
+        exit(problems == 0 ? EXIT_SUCCESS : EXIT_FAILURE)
     }
 
     // MARK: Watch / render
@@ -694,10 +703,10 @@ enum CLIRunners {
     static func runWatchTest(folder: String, file: String) -> Never {
         guard ProcessInfo.processInfo.environment["CEDAR_LIBRARY_DIR"] != nil else {
             print("WATCH error: set CEDAR_LIBRARY_DIR")
-            exit(1)
+            exit(EXIT_FAILURE)
         }
         guard !folder.isEmpty, !file.isEmpty else {
-            print("WATCH error: need folder and file"); exit(1)
+            print("WATCH error: need folder and file"); exit(EXIT_FAILURE)
         }
         let library = Library()
         let folderURL = URL(fileURLWithPath: folder)
@@ -707,7 +716,7 @@ enum CLIRunners {
         try? FileManager.default.copyItem(at: source, to: target)
         RunLoop.main.run(until: Date().addingTimeInterval(4.0))
         print("WATCH tracks=\(library.tracks.count) status=\(library.statusMessage ?? "-")")
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     /// Renders a single UI variant to PNG offscreen (for layout checks).
@@ -718,7 +727,7 @@ enum CLIRunners {
     static func runRenderUITest(path: String) -> Never {
         guard ProcessInfo.processInfo.environment["CEDAR_LIBRARY_DIR"] != nil else {
             print("RENDER error: set CEDAR_LIBRARY_DIR")
-            exit(1)
+            exit(EXIT_FAILURE)
         }
         let semaphore = DispatchSemaphore(value: 0)
         let scheme: ColorScheme? = {
@@ -741,7 +750,7 @@ enum CLIRunners {
         while semaphore.wait(timeout: .now()) == .timedOut {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
-        exit(0)
+        exit(EXIT_SUCCESS)
     }
 
     /// Shared demo state for the offscreen renders: an engine with one playing
